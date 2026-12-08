@@ -21,7 +21,7 @@
 8. **Settle Up** — Record-only partial or full settlements between friends/groups.
 9. **Settings** — Theme mode (`light` / `dark` / `system`), capture allowlist, notification access status, privacy export/delete account.
 10. **Capture Onboarding** — Plain-language explanation of what Juvaru reads and discards *before* opening Android Notification Access settings.
-11. **Design Playground (Dev-only)** — Hidden in release builds (`__DEV__`); previews all colors, typography, and UI kit components in light and dark modes.
+11. **Design Playground (Dev-only)** — Hidden in release builds (`__DEV__ || isDebug`); previews all colors, typography, and UI kit components in light and dark modes.
 
 ## How to Change the Design
 1. Edit **`design/tokens.json`** (colors for `light`/`dark`, `typography.sizes`, `spacing`, `radius`, `elevation`).

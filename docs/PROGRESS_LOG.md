@@ -17,3 +17,8 @@
 - Merged `DESIGN.md` & safety rules into `AGENTS.md`; added `docs/BLOCKERS.md` and `docs/DESIGN.md`.
 - Built editable design system: `design/tokens.json`, `scripts/build-tokens.mjs` (`npm run design:build`), `@juvaru/ui` (10 components + `ThemeProvider` + dev-only `DesignPlayground`), token ESLint/Vitest checks, migrated `apps/mobile/App.tsx`, and added `.maestro/theme_smoke.yaml`.
 - Rebuilt `app-debug.apk` locally with `CMAKE_OBJECT_PATH_MAX=160`; `lint`, `typecheck`, `9/9` Vitest tests, and `test:db` passed. Logged post-migration emulator boot timeout under low free RAM (`0.82 GB`) in `docs/BLOCKERS.md`.
+
+## 2026-12-08 — Post-Migration E2E Verification & Playground Android Fix
+- Stopped local Supabase (`npx supabase stop` with Docker Desktop `bin` on `PATH`), unblocking `juvaru_test` cold boot (`BLOCKER-1` resolved).
+- Fixed two `theme_smoke` failures in `apps/mobile/App.tsx`: gated Design Playground on `__DEV__ || isDebug` (so standalone `app-debug.apk` with `debuggableVariants = []` exposes it while release builds hide it) and added Android `StatusBar.currentHeight` top padding + token bottom padding to `styles.safe` so header/footer controls do not sit under system bars.
+- Updated `docs/DESIGN.md`, verified `npm run lint`, `npm run typecheck`, `npm run test` (`9/9`), rebuilt `app-debug.apk`, and passed `scripts/e2e.ps1` (`3/3` Maestro flows: `capture_smoke`, `smoke_settings`, `theme_smoke`).

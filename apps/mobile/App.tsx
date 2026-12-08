@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useState } from 'react';
 import { StatusBar } from 'expo-status-bar';
-import { SafeAreaView, ScrollView, StyleSheet, Text, View } from 'react-native';
+import { Platform, SafeAreaView, ScrollView, StatusBar as RNStatusBar, StyleSheet, Text, View } from 'react-native';
 import { Plus, RefreshCw, ShieldCheck } from 'lucide-react-native';
 import type { CaptureRecord, UserDecision } from '@juvaru/core';
 import {
@@ -37,7 +37,9 @@ function JuvaruHome() {
     refresh();
   }, [refresh]);
 
-  if (__DEV__ && showPlayground) {
+  const canOpenPlayground = __DEV__ || isDebug;
+
+  if (canOpenPlayground && showPlayground) {
     return (
       <SafeAreaView style={[styles.safe, { backgroundColor: colors.background }]}>
         <DesignPlayground onClose={() => setShowPlayground(false)} />
@@ -76,7 +78,7 @@ function JuvaruHome() {
               Notification Access: {hasAccess ? 'ENABLED' : 'DISABLED'}
             </Text>
           </View>
-          {__DEV__ ? (
+          {canOpenPlayground ? (
             <Chip
               label="Playground"
               testID="open-playground-btn"
@@ -227,6 +229,8 @@ export default function App() {
 const styles = StyleSheet.create({
   safe: {
     flex: 1,
+    paddingTop: Platform.OS === 'android' ? (RNStatusBar.currentHeight ?? tokens.spacing.xl) : 0,
+    paddingBottom: Platform.OS === 'android' ? tokens.spacing.lg : 0,
   },
   container: {
     padding: tokens.spacing.lg,
