@@ -18,6 +18,10 @@
 - Built editable design system: `design/tokens.json`, `scripts/build-tokens.mjs` (`npm run design:build`), `@juvaru/ui` (10 components + `ThemeProvider` + dev-only `DesignPlayground`), token ESLint/Vitest checks, migrated `apps/mobile/App.tsx`, and added `.maestro/theme_smoke.yaml`.
 - Rebuilt `app-debug.apk` locally with `CMAKE_OBJECT_PATH_MAX=160`; `lint`, `typecheck`, `9/9` Vitest tests, and `test:db` passed. Logged post-migration emulator boot timeout under low free RAM (`0.82 GB`) in `docs/BLOCKERS.md`.
 
+## 2026-12-08 — Phase 1 Task 1: DB Schema, Append-Only Ledger & RLS
+- Added `supabase/migrations/20261208000002_phase1_foundation.sql` (`profiles`, `friends`, `groups`, `group_members`, append-only `ledger_entries` & `audit_log`, `personal_spaces`, `personal_entries`, `consent_records`, `delete_and_anonymize_account`, forced RLS + `REVOKE UPDATE/DELETE` + mutation trigger).
+- Added `supabase/tests/rls_and_ledger_test.sql` and verified `npm run test:db` passes on local Supabase Postgres 17.
+
 ## 2026-12-08 — Post-Migration E2E Verification & Playground Android Fix
 - Stopped local Supabase (`npx supabase stop` with Docker Desktop `bin` on `PATH`), unblocking `juvaru_test` cold boot (`BLOCKER-1` resolved).
 - Fixed two `theme_smoke` failures in `apps/mobile/App.tsx`: gated Design Playground on `__DEV__ || isDebug` (so standalone `app-debug.apk` with `debuggableVariants = []` exposes it while release builds hide it) and added Android `StatusBar.currentHeight` top padding + token bottom padding to `styles.safe` so header/footer controls do not sit under system bars.
