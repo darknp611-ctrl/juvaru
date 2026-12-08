@@ -10,3 +10,10 @@
 - Implemented native Kotlin module `apps/mobile/modules/juvaru-capture` (`JuvaruNotificationListenerService`, `CaptureStore` SQLite without raw text, `NotificationParser`, `JuvaruQuickActionReceiver`, debug-only `com.android.shell` allowlist toggle) + Expo config plugin `apps/mobile/plugins/withJuvaruCapture.js` + Pending Inbox UI in `apps/mobile/App.tsx`.
 - Built standalone `app-debug.apk` (`debuggableVariants = []`), passed Kotlin unit tests, passed Android instrumentation tests (`2/2` module + `1/1` app headless listener), and passed Maestro E2E (`2/2` flows via `scripts/e2e.ps1`).
 - Wrote `docs/IOS_POC_PLAN.md`, `docs/POC_RESULTS.md`, `docs/MANUAL_TEST_CHECKLIST.md`, and `docs/GATE_REPORT.md`; tagged `phase-0-done`.
+
+## 2026-12-08 — Resume Audit, CI Repair, Rule Merge & Editable Design System
+- Created safety snapshot `pre-resume-snapshot` (`ee90af3`) and `docs/AUDIT_REPORT.md`.
+- Repaired GitHub Actions CI `android-debug-apk` (`5b909e0` — run `48109253600` passed and uploaded `juvaru-debug-apk`) and added Samsung Auto Blocker / Play Protect steps to `docs/MANUAL_TEST_CHECKLIST.md`.
+- Merged `DESIGN.md` & safety rules into `AGENTS.md`; added `docs/BLOCKERS.md` and `docs/DESIGN.md`.
+- Built editable design system: `design/tokens.json`, `scripts/build-tokens.mjs` (`npm run design:build`), `@juvaru/ui` (10 components + `ThemeProvider` + dev-only `DesignPlayground`), token ESLint/Vitest checks, migrated `apps/mobile/App.tsx`, and added `.maestro/theme_smoke.yaml`.
+- Rebuilt `app-debug.apk` locally with `CMAKE_OBJECT_PATH_MAX=160`; `lint`, `typecheck`, `9/9` Vitest tests, and `test:db` passed. Logged post-migration emulator boot timeout under low free RAM (`0.82 GB`) in `docs/BLOCKERS.md`.
