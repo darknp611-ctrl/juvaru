@@ -16,6 +16,17 @@ interface JuvaruCaptureNative {
     envelopeJson: string,
     publicKeyHex?: string
   ): { valid: boolean; version?: number; templateCount?: number; reason?: string };
+  setShortcutsConfigured?(configured: boolean): boolean;
+  ingestStructuredPayment?(
+    amountMinor: number,
+    currency: string,
+    merchant: string,
+    cardLast4: string | null,
+    source: string
+  ): { id: string; amountMinor: number; currency: string; merchant: string };
+  scanTotalOnlyReceipt?(
+    imageUri: string
+  ): Promise<{ ok: boolean; id?: string; amountMinor?: number; currency?: string; merchant?: string; reason?: string }>;
 }
 
 const nativeModule = requireOptionalNativeModule<JuvaruCaptureNative>('JuvaruCapture');
@@ -62,5 +73,25 @@ export const juvaruCapture = {
       return { valid: false, reason: 'native_module_unavailable' };
     }
     return nativeModule.applySignedParserConfig(envelopeJson, publicKeyHex);
+  },
+  setShortcutsConfigured(configured: boolean): boolean {
+    if (!nativeModule?.setShortcutsConfigured) return false;
+    return nativeModule.setShortcutsConfigured(configured);
+  },
+  ingestStructuredPayment(
+    amountMinor: number,
+    currency: string,
+    merchant: string,
+    cardLast4: string | null,
+    source: string
+  ) {
+    if (!nativeModule?.ingestStructuredPayment) return null;
+    return nativeModule.ingestStructuredPayment(amountMinor, currency, merchant, cardLast4, source);
+  },
+  async scanTotalOnlyReceipt(imageUri: string) {
+    if (!nativeModule?.scanTotalOnlyReceipt) {
+      return { ok: false, reason: 'vision_native_unavailable' };
+    }
+    return nativeModule.scanTotalOnlyReceipt(imageUri);
   },
 };

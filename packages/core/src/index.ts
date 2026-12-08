@@ -8,3 +8,4 @@ export * from './merchantRules';
 export * from './recurring';
 export * from './importSplitwise';
 export * from './signedConfig';
+export * from './iosCapture';

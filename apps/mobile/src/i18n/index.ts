@@ -44,6 +44,22 @@ export const TRANSLATIONS = {
       'Juvaru processes payment notifications strictly on-device for apps you allowlist. Raw notification text is discarded immediately after parsing and is never stored or uploaded. Unconfirmed captures remain private on your device. Shared ledgers use Keystore-backed SQLCipher locally and forced Postgres Row-Level Security when synced. Zero third-party ad or analytics SDKs are included.',
     exportDataBtn: 'Export All Data (JSON)',
     deleteAccountBtn: 'Delete Private Data & Anonymize Account',
+    captureHealthTitle: 'Capture Health & Diagnostics',
+    openCaptureHealthBtn: 'Capture Health & Receipt Scan',
+    iosGuidedSetupTitle: 'iPhone Shortcuts, Widget & Action Button',
+    iosTemplateWalletTitle: 'Wallet Tap-to-Pay Automation',
+    iosTemplateWalletDesc:
+      'Run RecordJuvaruPaymentIntent on Apple Wallet Transaction triggers (iOS 17+).',
+    iosTemplateActionTitle: 'Action Button & Lock Screen Widget',
+    iosTemplateActionDesc:
+      '1-tap quick capture fallback via Action Button shortcut or Lock Screen widget.',
+    iosTemplateShareTitle: 'Share-Sheet Receipt Import',
+    iosTemplateShareDesc:
+      'Share a bank receipt image or text to Juvaru; only total, currency, and merchant are kept.',
+    receiptTotalScanTitle: 'Total-Only Receipt / Share-Sheet Scan',
+    receiptLoadSampleBtn: 'Load Sample Receipt',
+    receiptScanBtn: 'Extract Total Only',
+    receiptScanSuccess: 'Queued to Pending Inbox (raw text discarded).',
   },
   fr: {
     appName: 'Juvaru',
@@ -88,6 +104,22 @@ export const TRANSLATIONS = {
       'Juvaru traite les notifications de paiement strictement sur votre appareil pour les applications autorisées. Le texte brut est immédiatement supprimé après analyse et n’est jamais stocké ni envoyé. Les captures non confirmées restent privées sur votre appareil. Les registres partagés utilisent SQLCipher protégé par Keystore localement et la sécurité RLS Postgres lors de la synchronisation. Aucun SDK publicitaire ou analytique tiers n’est inclus.',
     exportDataBtn: 'Exporter toutes les données (JSON)',
     deleteAccountBtn: 'Supprimer les données privées et anonymiser',
+    captureHealthTitle: 'Santé de capture et diagnostics',
+    openCaptureHealthBtn: 'Santé de capture et scan de reçu',
+    iosGuidedSetupTitle: 'Raccourcis iPhone, Widget et Bouton Action',
+    iosTemplateWalletTitle: 'Automatisation Apple Wallet',
+    iosTemplateWalletDesc:
+      'Exécutez RecordJuvaruPaymentIntent sur les déclencheurs Transaction Wallet (iOS 17+).',
+    iosTemplateActionTitle: 'Bouton Action et Widget écran verrouillé',
+    iosTemplateActionDesc:
+      'Capture rapide en 1 geste via Bouton Action ou Widget écran verrouillé.',
+    iosTemplateShareTitle: 'Import de reçu via Feuille de partage',
+    iosTemplateShareDesc:
+      'Partagez un reçu vers Juvaru ; seuls le total, la devise et le marchand sont conservés.',
+    receiptTotalScanTitle: 'Scan total uniquement / Feuille de partage',
+    receiptLoadSampleBtn: 'Charger un reçu exemple',
+    receiptScanBtn: 'Extraire le total uniquement',
+    receiptScanSuccess: 'Ajouté à la boîte en attente (texte brut supprimé).',
   },
 } as const;
 

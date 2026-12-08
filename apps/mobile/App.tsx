@@ -46,6 +46,7 @@ import {
   listLocalPersonalEntries,
   listLocalPersonalSpaces,
   listLocalRecurringRules,
+  listLocalSupplementalCaptures,
   recordLocalConsent,
   removeLocalGroupMember,
   revokeLocalBalanceLink,
@@ -53,8 +54,10 @@ import {
   setLocalAllowlist,
   setLocalLocale,
   toggleLocalRecurringRule,
+  updateLocalSupplementalCaptureDecision,
   updatePersonalReimbursementStatus,
   upsertLocalBudget,
+  upsertLocalSupplementalCapture,
   type PersonalEntryRecord,
 } from './src/data/localDb';
 import {
@@ -66,6 +69,7 @@ import {
 import { juvaruCapture } from './src/native/juvaruCapture';
 import { AddExpenseScreen } from './src/screens/AddExpenseScreen';
 import { AuthScreen } from './src/screens/AuthScreen';
+import { CaptureHealthScreen } from './src/screens/CaptureHealthScreen';
 import { CaptureOnboardingScreen } from './src/screens/CaptureOnboardingScreen';
 import { ExpenseDetailScreen } from './src/screens/ExpenseDetailScreen';
 import { FriendsScreen } from './src/screens/FriendsScreen';
@@ -98,6 +102,7 @@ const INITIAL_SNAPSHOT: AppDataSnapshot = {
   hasNotificationAccess: false,
   isDebugBuild: false,
   testPkgAllowed: false,
+  signedConfigVersion: 0,
   locale: 'en',
   budgets: [],
   recurringRules: [],
@@ -136,6 +141,7 @@ function JuvaruAppShell() {
       recurringRules,
       merchantRules,
       balanceLinks,
+      supplementalCaptures,
     ] = await Promise.all([
       listLocalGroups(),
       listLocalGroupMembers(),
@@ -151,7 +157,15 @@ function JuvaruAppShell() {
       listLocalRecurringRules(),
       listLocalMerchantRules(),
       listLocalBalanceLinks(),
+      listLocalSupplementalCaptures(),
     ]);
+
+    const nativeCaptures = juvaruCapture.getPendingInbox();
+    const seenIds = new Set(nativeCaptures.map((c) => c.id));
+    const mergedCaptures = [
+      ...supplementalCaptures.filter((c) => !seenIds.has(c.id)),
+      ...nativeCaptures,
+    ].sort((a, b) => b.createdAtMs - a.createdAtMs);
 
     setData({
       currentUserId: userId,
@@ -167,10 +181,11 @@ function JuvaruAppShell() {
       allowlist,
       pendingOutboxCount: outbox.filter((o) => o.status === 'PENDING').length,
       conflictOutboxCount: outbox.filter((o) => o.status === 'CONFLICT').length,
-      captures: juvaruCapture.getPendingInbox(),
+      captures: mergedCaptures,
       hasNotificationAccess: juvaruCapture.isNotificationAccessEnabled(),
       isDebugBuild: juvaruCapture.isDebugBuild(),
       testPkgAllowed: juvaruCapture.isTestPackageAllowed(),
+      signedConfigVersion: juvaruCapture.getParserConfigVersion(),
       locale,
       budgets,
       recurringRules,
@@ -202,8 +217,18 @@ function JuvaruAppShell() {
     void refreshAll();
   };
 
+  const applyCaptureDecisionEverywhere = async (
+    captureId: string,
+    decision: 'PERSONAL' | 'SHARED' | 'IGNORED'
+  ) => {
+    const updatedNative = juvaruCapture.applyDecision(captureId, decision);
+    if (!updatedNative) {
+      await updateLocalSupplementalCaptureDecision(captureId, decision);
+    }
+  };
+
   const handleCapturePersonal = async (capture: CaptureRecord) => {
-    juvaruCapture.applyDecision(capture.id, 'PERSONAL');
+    await applyCaptureDecisionEverywhere(capture.id, 'PERSONAL');
     const space = await getOrCreateDefaultPersonalSpace(data.currentUserId, capture.currency);
     await appendLocalPersonalEntry({
       id: createUuidV4(),
@@ -238,14 +263,16 @@ function JuvaruAppShell() {
   };
 
   const handleCaptureIgnore = (captureId: string) => {
-    juvaruCapture.applyDecision(captureId, 'IGNORED');
-    void refreshAll();
+    void (async () => {
+      await applyCaptureDecisionEverywhere(captureId, 'IGNORED');
+      await refreshAll();
+    })();
   };
 
   const handleSaveExpense = async (entry: LedgerEntry, confirmedCaptureId?: string) => {
     await appendLocalLedgerEntry(entry);
     if (confirmedCaptureId) {
-      juvaruCapture.applyDecision(confirmedCaptureId, 'SHARED');
+      await applyCaptureDecisionEverywhere(confirmedCaptureId, 'SHARED');
     }
     if (entry.description.trim()) {
       await learnLocalMerchantRule({
@@ -366,6 +393,19 @@ function JuvaruAppShell() {
           consentGranted={latestConsent?.granted ?? false}
           onSaveConsent={async (granted) => {
             await recordLocalConsent(data.currentUserId, 'notification_capture', granted);
+            await refreshAll();
+          }}
+          onOpenSystemSettings={() => juvaruCapture.openNotificationAccessSettings()}
+          onBack={goBack}
+        />
+      );
+    }
+    if (currentRoute.name === 'captureHealth') {
+      return (
+        <CaptureHealthScreen
+          data={data}
+          onQueueParsedCapture={async (parsed) => {
+            await upsertLocalSupplementalCapture(parsed);
             await refreshAll();
           }}
           onOpenSystemSettings={() => juvaruCapture.openNotificationAccessSettings()}

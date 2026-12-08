@@ -8,12 +8,15 @@ import {
   splitEqual,
   upsertMerchantRule,
   type BudgetRule,
+  type CaptureRecord,
   type LedgerEntry,
   type MerchantRule,
   type OutboxMutation,
+  type ParsedCapture,
   type RecurringRule,
   type SuggestedDecision,
   type SyncTransportResult,
+  type UserDecision,
 } from '@juvaru/core';
 import { createUuidV4 } from '../utils/formatting';
 import { getOrCreateDatabaseKey } from './keystore';
@@ -220,6 +223,22 @@ async function initSchema(db: SQLite.SQLiteDatabase): Promise<void> {
       summary_json TEXT NOT NULL,
       revoked_at_ms INTEGER,
       created_at_ms INTEGER NOT NULL
+    );
+
+    CREATE TABLE IF NOT EXISTS local_capture_inbox (
+      id TEXT PRIMARY KEY NOT NULL,
+      fingerprint TEXT NOT NULL UNIQUE,
+      source_package TEXT NOT NULL,
+      amount_minor INTEGER NOT NULL,
+      currency TEXT NOT NULL,
+      merchant TEXT NOT NULL,
+      card_last4 TEXT,
+      status TEXT NOT NULL,
+      decision TEXT NOT NULL,
+      linked_capture_id TEXT,
+      confidence REAL NOT NULL,
+      created_at_ms INTEGER NOT NULL,
+      updated_at_ms INTEGER NOT NULL
     );
 
     CREATE TABLE IF NOT EXISTS sync_outbox (
@@ -1245,10 +1264,93 @@ export async function deleteAndAnonymizeLocalData(): Promise<void> {
       DELETE FROM local_budgets;
       DELETE FROM local_merchant_rules;
       DELETE FROM local_balance_links;
+      DELETE FROM local_capture_inbox;
       UPDATE local_recurring_rules SET active = 0;
       DELETE FROM local_consent_records;
       DELETE FROM local_friends;
       UPDATE local_group_members SET display_name = 'Deleted user', user_id = NULL WHERE role = 'owner';
     `);
   });
+}
+
+export async function listLocalSupplementalCaptures(): Promise<CaptureRecord[]> {
+  const db = await getLocalDb();
+  const rows = await db.getAllAsync<{
+    id: string;
+    fingerprint: string;
+    source_package: string;
+    amount_minor: number;
+    currency: string;
+    merchant: string;
+    card_last4: string | null;
+    status: CaptureRecord['status'];
+    decision: UserDecision;
+    linked_capture_id: string | null;
+    confidence: number;
+    created_at_ms: number;
+    updated_at_ms: number;
+  }>(`SELECT * FROM local_capture_inbox ORDER BY created_at_ms DESC`);
+  return rows.map((r) => ({
+    id: r.id,
+    fingerprint: r.fingerprint,
+    sourcePackage: r.source_package,
+    amountMinor: r.amount_minor,
+    currency: r.currency,
+    merchant: r.merchant,
+    cardLast4: r.card_last4,
+    status: r.status,
+    decision: r.decision,
+    linkedCaptureId: r.linked_capture_id,
+    confidence: r.confidence,
+    createdAtMs: r.created_at_ms,
+    updatedAtMs: r.updated_at_ms,
+  }));
+}
+
+export async function upsertLocalSupplementalCapture(parsed: ParsedCapture): Promise<CaptureRecord> {
+  const db = await getLocalDb();
+  const existing = await db.getAllAsync<{ id: string }>(
+    `SELECT id FROM local_capture_inbox WHERE fingerprint = ? LIMIT 1`,
+    [parsed.fingerprint]
+  );
+  if (existing.length > 0) {
+    await db.runAsync(
+      `UPDATE local_capture_inbox SET status = ?, updated_at_ms = ? WHERE id = ?`,
+      [parsed.status, parsed.timestampMs, existing[0].id]
+    );
+  } else {
+    await db.runAsync(
+      `INSERT INTO local_capture_inbox (
+        id, fingerprint, source_package, amount_minor, currency, merchant, card_last4,
+        status, decision, linked_capture_id, confidence, created_at_ms, updated_at_ms
+      ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, 'UNREVIEWED', NULL, ?, ?, ?)`,
+      [
+        createUuidV4(),
+        parsed.fingerprint,
+        parsed.sourcePackage,
+        parsed.amountMinor,
+        parsed.currency,
+        parsed.merchant,
+        parsed.cardLast4,
+        parsed.status,
+        parsed.confidence,
+        parsed.timestampMs,
+        parsed.timestampMs,
+      ]
+    );
+  }
+  const all = await listLocalSupplementalCaptures();
+  return all.find((c) => c.fingerprint === parsed.fingerprint) ?? all[0];
+}
+
+export async function updateLocalSupplementalCaptureDecision(
+  captureId: string,
+  decision: UserDecision
+): Promise<boolean> {
+  const db = await getLocalDb();
+  const res = await db.runAsync(
+    `UPDATE local_capture_inbox SET decision = ?, updated_at_ms = ? WHERE id = ?`,
+    [decision, Date.now(), captureId]
+  );
+  return res.changes > 0;
 }

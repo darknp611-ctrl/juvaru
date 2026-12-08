@@ -109,6 +109,12 @@ export function SettingsScreen({
             testID="settings-onboarding-btn"
             onPress={() => onNavigate({ name: 'captureOnboarding' })}
           />
+          <Button
+            label={t(data.locale, 'openCaptureHealthBtn')}
+            variant="secondary"
+            testID="settings-capture-health-btn"
+            onPress={() => onNavigate({ name: 'captureHealth' })}
+          />
         </View>
         <View style={styles.allowlistWrap}>
           {KNOWN_WALLET_APPS.map((app, idx) => (

@@ -22,6 +22,7 @@ export type Route =
   | { name: 'tabs'; tab: MainTab }
   | { name: 'auth' }
   | { name: 'captureOnboarding' }
+  | { name: 'captureHealth' }
   | { name: 'playground' }
   | {
       name: 'addExpense';
@@ -62,6 +63,7 @@ export interface AppDataSnapshot {
   readonly hasNotificationAccess: boolean;
   readonly isDebugBuild: boolean;
   readonly testPkgAllowed: boolean;
+  readonly signedConfigVersion: number;
   readonly locale: AppLocale;
   readonly budgets: readonly BudgetRule[];
   readonly recurringRules: readonly RecurringRule[];

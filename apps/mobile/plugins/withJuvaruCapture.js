@@ -1,4 +1,10 @@
-const { withAndroidManifest, withAppBuildGradle, withDangerousMod } = require('@expo/config-plugins');
+const {
+  withAndroidManifest,
+  withAppBuildGradle,
+  withDangerousMod,
+  withEntitlementsPlist,
+  withInfoPlist,
+} = require('@expo/config-plugins');
 const fs = require('node:fs');
 const path = require('node:path');
 
@@ -196,6 +202,36 @@ dependencies {
       return cfg;
     },
   ]);
+
+  config = withInfoPlist(config, (cfg) => {
+    const plist = cfg.modResults;
+    if (!plist.NSCameraUsageDescription) {
+      plist.NSCameraUsageDescription =
+        'Juvaru scans only the receipt total, currency, and merchant on-device.';
+    }
+    if (!plist.NSPhotoLibraryUsageDescription) {
+      plist.NSPhotoLibraryUsageDescription =
+        'Juvaru reads selected receipt photos on-device to extract only the total amount.';
+    }
+    const urlTypes = plist.CFBundleURLTypes || [];
+    const hasJuvaruScheme = urlTypes.some(
+      (entry) => Array.isArray(entry.CFBundleURLSchemes) && entry.CFBundleURLSchemes.includes('juvaru')
+    );
+    if (!hasJuvaruScheme) {
+      urlTypes.push({ CFBundleURLSchemes: ['juvaru'] });
+      plist.CFBundleURLTypes = urlTypes;
+    }
+    return cfg;
+  });
+
+  config = withEntitlementsPlist(config, (cfg) => {
+    const groups = cfg.modResults['com.apple.security.application-groups'] || [];
+    if (!groups.includes('group.com.juvaru.app')) {
+      groups.push('group.com.juvaru.app');
+    }
+    cfg.modResults['com.apple.security.application-groups'] = groups;
+    return cfg;
+  });
 
   return config;
 }
