@@ -1,0 +1,78 @@
+appId: com.juvaru.app
+tags:
+  - full
+  - phase2
+---
+- launchApp:
+    clearState: true
+- assertVisible:
+    id: "juvaru-home-screen"
+- tapOn:
+    id: "nav-tab-groups"
+- assertVisible:
+    id: "groups-screen"
+- tapOn:
+    id: "group-name-input"
+- inputText: "Import Group"
+- hideKeyboard
+- tapOn:
+    id: "create-group-btn"
+- tapOn:
+    id: "group-item-0"
+- assertVisible:
+    id: "group-detail-screen"
+- scrollUntilVisible:
+    element:
+      id: "splitwise-load-sample-btn"
+    direction: DOWN
+- tapOn:
+    id: "splitwise-load-sample-btn"
+- scrollUntilVisible:
+    element:
+      id: "splitwise-import-btn"
+    direction: DOWN
+- tapOn:
+    id: "splitwise-import-btn"
+- scrollUntilVisible:
+    element:
+      id: "splitwise-import-status"
+    direction: DOWN
+- assertVisible: "Imported 2 expense(s)."
+- scrollUntilVisible:
+    element:
+      text: "Train Tickets"
+    direction: UP
+- assertVisible: "Train Tickets"
+- tapOn:
+    id: "nav-tab-settings"
+- assertVisible:
+    id: "settings-screen"
+- scrollUntilVisible:
+    element:
+      id: "settings-lang-fr"
+    direction: DOWN
+- tapOn:
+    id: "settings-lang-fr"
+- assertVisible: "Langue"
+- scrollUntilVisible:
+    element:
+      id: "settings-privacy-policy-btn"
+    direction: DOWN
+- tapOn:
+    id: "settings-privacy-policy-btn"
+- assertVisible:
+    id: "privacy-policy-modal"
+- assertVisible:
+    id: "privacy-policy-body"
+- tapOn: "Done"
+- scrollUntilVisible:
+    element:
+      id: "settings-lang-en"
+    direction: UP
+- tapOn:
+    id: "settings-lang-en"
+- scrollUntilVisible:
+    element:
+      text: "Settings"
+    direction: UP
+- assertVisible: "Settings"
