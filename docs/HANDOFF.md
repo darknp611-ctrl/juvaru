@@ -1,15 +1,16 @@
 # Handoff
-- **Phase:** Phase 1 — Foundation Tasks 1–3 DONE (`/checkpoint`); UI screens & `/gate` next in fresh chat.
+- **Phase:** Phase 1 COMPLETE (`phase-1-done` gate passed; awaiting human approval + physical Samsung phone verification via `docs/MANUAL_TEST_CHECKLIST.md`).
 - **Done:**
-  - `3bcfd54` Phase 1 Task 1: DB schema (`profiles`, `friends`, `groups`, `group_members`, append-only `ledger_entries` & `audit_log`, `personal_spaces`, `personal_entries`, `consent_records`, `delete_and_anonymize_account`), forced RLS, and `supabase/tests/rls_and_ledger_test.sql` (`npm run test:db` PASS).
-  - `f90d1cc` Phase 1 Task 2: Pure TS splits (`equal`, `exact`, `percent`, `shares`, `adjustment`, `manual_itemized`), balances, `simplifyDebts`, refund reversal, and outbox sync engine in `@juvaru/core`.
-  - Task 3 (current commit): Keystore-backed SQLCipher local DB (`apps/mobile/src/data/keystore.ts`, `localDb.ts`), Supabase auth/outbox client (`supabaseClient.ts`), `JuvaruCaptureModule.generateRandomHexKey()`, offline sync tests, and static `service_role` secret guard (`lint`, `typecheck`, `18/18` Vitest, `test:db`, and clean Android prebuild + `:juvaru-capture:testDebugUnitTest :app:assembleDebug` PASS).
-- **Next 3 Tasks:**
-  1. Phase 1 Task 4: Wire Auth, Capture Onboarding, Home (Capture-first inbox -> Confirm/Share), Groups, Add Expense (all 6 splits), Friends, Settle Up, Personal Spaces, and Settings screens in `apps/mobile` using `@juvaru/ui` tokens/components and `localDb`/`supabaseClient`.
-  2. Phase 1 Task 5: Write Phase 1 Maestro E2E flows (`smoke` + `full` tags) covering offline capture/split/sync/privacy flows and run `scripts/e2e.ps1`.
-  3. Run Phase 1 `/gate` (`lint`, `typecheck`, `test`, `test:db`, `app-debug.apk`, `scripts/e2e.ps1`), update `docs/GATE_REPORT.md` & `docs/ROADMAP.md`, and push `phase-1-done` tag.
+  - `3bcfd54` Phase 1 Task 1: DB schema, append-only `ledger_entries` & `audit_log`, forced RLS, `rls_and_ledger_test.sql`.
+  - `f90d1cc` Phase 1 Task 2: Pure TS splits (all 6 modes), balances, `simplifyDebts`, refund reversal, outbox sync engine in `@juvaru/core`.
+  - `34e0c87` Phase 1 Task 3: Keystore-backed SQLCipher local DB, Supabase auth/outbox client, `service_role` guard.
+  - Phase 1 Task 4 & 5 & `/gate`: Wired all 10 Phase 1 screens (`Home`, `Groups`, `Friends`, `AddExpense` with all 6 splits, `ExpenseDetail`, `SettleUp`, `PersonalSpaces`, `Settings`, `Auth`, `CaptureOnboarding`) using `@juvaru/ui` tokens; added pure formatting/monthly total helpers & tests (`22/22` Vitest); added 3 Phase 1 Maestro flows (`6/6` passed in `4m 31s`); verified `3/3` Android instrumentation tests and `npm run test:db`; updated `docs/GATE_REPORT.md`, `docs/MANUAL_TEST_CHECKLIST.md`, `docs/ROADMAP.md`, and `docs/PROGRESS_LOG.md`.
+- **Next 3 Tasks (after human `/gate` approval):**
+  1. Human verifies `juvaru-debug-apk` from CI on physical Samsung phone using `docs/MANUAL_TEST_CHECKLIST.md`.
+  2. Begin Phase 2: public Android launch features (signed remote parser config `Ed25519`, recurring expenses, Splitwise import, read-only balance links, French localization, Play declarations).
+  3. Set up hosted Supabase project env vars for live multi-device sync testing.
 - **Exact Commands:**
   - Code + DB checks: `npm run lint && npm run typecheck && npm run test` and (with Supabase running) `npm run test:db`
   - Android build (set `$env:ANDROID_HOME = "$env:LOCALAPPDATA\Android\Sdk"` if unset): `cd apps/mobile/android && .\gradlew.bat :juvaru-capture:testDebugUnitTest :app:assembleDebug --no-daemon`
   - Emulator E2E (always run `npx supabase stop --no-backup` first to free RAM on this 7.9 GB machine): `powershell -ExecutionPolicy Bypass -File scripts/e2e.ps1`
-- **Human To-Do:** Start a fresh chat and paste the checkpoint prompt below.
+- **Human To-Do:** Review `docs/GATE_REPORT.md`, run `docs/MANUAL_TEST_CHECKLIST.md` on your Samsung phone using the CI `juvaru-debug-apk` artifact, and approve moving to Phase 2.

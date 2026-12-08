@@ -1,6 +1,6 @@
 # Manual Test Checklist (Real Samsung Phone — No USB Cable Needed)
 
-Follow these steps on your physical Samsung phone after Phase 0 CI completes:
+Follow these steps on your physical Samsung phone after Phase 1 CI completes:
 
 ## 1. Download & Install the CI-Built Debug APK
 1. On your phone's browser (or transfer via Quick Share/Drive), open your private GitHub repo `darknp611-ctrl/juvaru` → **Actions** tab → latest passing **CI** run → **Artifacts** → download **`juvaru-debug-apk`**.
@@ -15,8 +15,9 @@ Follow these steps on your physical Samsung phone after Phase 0 CI completes:
 1. Open **Settings → Apps → Juvaru**.
 2. Tap the **three-dot menu (`⋮`)** in the top-right corner and tap **Allow restricted settings** (enter your phone PIN/biometrics if asked).
    *(If you don't see the three-dot menu yet, try Step 3 first — Android shows the "Restricted setting" dialog, and after tapping OK the `⋮` option appears in App Info.)*
-3. Open **Settings → Security and privacy → More security settings → Notification access** (or search **Notification access** in Settings), find **Juvaru Payment Capture**, and turn it **On**.
-4. Open the **Juvaru** app once and confirm **Notification Access: ENABLED** appears at the top (and grant Notifications permission if asked).
+3. In **Juvaru**, tap **Enable Notification Access** (or **Settings → Capture Privacy & Permissions**), toggle consent **On**, and tap **Open Android Notification Access Settings**.
+4. Find **Juvaru Payment Capture** and turn it **On**.
+5. Return to **Juvaru** and confirm **Notification Access: ENABLED** appears at the top (and grant Notifications permission if asked).
 
 ## 3. Battery Optimization Check (Samsung One UI)
 1. Open **Settings → Apps → Juvaru → Battery**.
@@ -29,9 +30,17 @@ Follow these steps on your physical Samsung phone after Phase 0 CI completes:
 4. **Check & record:**
    - [ ] Did Juvaru capture the payment while locked and closed?
    - [ ] Did the amount, currency, and merchant match?
-   - [ ] Did tapping a quick action (`Personal` / `Share`) update the item?
+   - [ ] Does tapping **Share** open **Add Expense** pre-filled without creating a shared debt until you tap **Save Expense**?
+   - [ ] Does tapping **Personal** add the entry only to **Personal Spaces** with zero shared balance impact?
 
-## 5. Offline Test
+## 5. Phase 1 Sharing, Splits & Personal Spaces Verification
+1. Open the **Groups** tab, create a group with a friend/placeholder member, and add an expense (test **Equal**, **Exact**, or **Percent** split).
+2. Open the saved expense in **Expense Detail**, post a comment, and confirm the **Append-Only Audit History** records a new version without overwriting the original.
+3. Tap **Settle Up** from the group's **Simplified Debts** card and record a partial or full settlement.
+4. Open the **Personal** tab and verify **Combined Personal Total** equals your personal expenses plus your share of shared expenses for the month.
+
+## 6. Offline & Privacy Test
 1. Turn on **Airplane mode** on your phone.
-2. Open **Juvaru** and verify your captured Pending Inbox items still load locally from on-device SQLite and accept `Personal` / `Share` / `Ignore` decisions without internet.
-3. Turn **Airplane mode** off when finished.
+2. Open **Juvaru**, verify captured Pending Inbox items, Groups, Friends, and Personal Spaces all load from encrypted on-device SQLite (`SQLCipher`), and add an offline expense or personal entry.
+3. Open **Settings → Export Local Data (JSON)** and verify the JSON export preview loads locally without internet.
+4. Turn **Airplane mode** off when finished.
