@@ -2,6 +2,7 @@ node_modules/
 test-results/
 *.apk
 *.aab
+build/
 .gradle/
 android/.gradle/
 android/build/

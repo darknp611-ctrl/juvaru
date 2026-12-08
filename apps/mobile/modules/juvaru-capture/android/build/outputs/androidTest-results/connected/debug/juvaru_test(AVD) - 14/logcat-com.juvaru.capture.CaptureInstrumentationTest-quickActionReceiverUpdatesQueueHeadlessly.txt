@@ -1,2 +1,0 @@
-12-08 10:07:11.030  7584  7603 I TestRunner: started: quickActionReceiverUpdatesQueueHeadlessly(com.juvaru.capture.CaptureInstrumentationTest)
-12-08 10:07:11.141  7584  7603 I TestRunner: finished: quickActionReceiverUpdatesQueueHeadlessly(com.juvaru.capture.CaptureInstrumentationTest)
