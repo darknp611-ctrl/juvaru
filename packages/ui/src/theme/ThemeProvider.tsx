@@ -1,0 +1,71 @@
+import React, { createContext, useContext, useEffect, useMemo, useState } from 'react';
+import { AccessibilityInfo, useColorScheme } from 'react-native';
+import { tokens, type ColorScheme, type ThemeColors, type ThemeMode } from './tokens';
+
+interface ThemeContextValue {
+  mode: ThemeMode;
+  setMode: (mode: ThemeMode) => void;
+  scheme: ColorScheme;
+  colors: ThemeColors;
+  reduceMotion: boolean;
+}
+
+const ThemeContext = createContext<ThemeContextValue | null>(null);
+
+export function ThemeProvider({
+  children,
+  initialMode = 'system',
+}: {
+  children: React.ReactNode;
+  initialMode?: ThemeMode;
+}) {
+  const systemScheme = useColorScheme();
+  const [mode, setMode] = useState<ThemeMode>(initialMode);
+  const [reduceMotion, setReduceMotion] = useState(false);
+
+  useEffect(() => {
+    let mounted = true;
+    AccessibilityInfo.isReduceMotionEnabled()
+      .then((enabled) => {
+        if (mounted) setReduceMotion(Boolean(enabled));
+      })
+      .catch(() => {});
+    const sub = AccessibilityInfo.addEventListener('reduceMotionChanged', (enabled) => {
+      setReduceMotion(Boolean(enabled));
+    });
+    return () => {
+      mounted = false;
+      sub.remove();
+    };
+  }, []);
+
+  const scheme: ColorScheme =
+    mode === 'system' ? (systemScheme === 'dark' ? 'dark' : 'light') : mode;
+
+  const value = useMemo<ThemeContextValue>(
+    () => ({
+      mode,
+      setMode,
+      scheme,
+      colors: tokens.colors[scheme],
+      reduceMotion,
+    }),
+    [mode, scheme, reduceMotion]
+  );
+
+  return <ThemeContext.Provider value={value}>{children}</ThemeContext.Provider>;
+}
+
+export function useTheme(): ThemeContextValue {
+  const ctx = useContext(ThemeContext);
+  if (!ctx) {
+    return {
+      mode: 'light',
+      setMode: () => {},
+      scheme: 'light',
+      colors: tokens.colors.light,
+      reduceMotion: false,
+    };
+  }
+  return ctx;
+}

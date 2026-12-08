@@ -28,6 +28,30 @@ export default tseslint.config(
     },
   },
   {
+    files: ['apps/mobile/App.tsx', 'apps/mobile/src/**/*.{ts,tsx}'],
+    rules: {
+      'no-restricted-syntax': [
+        'error',
+        {
+          selector: 'Literal[value=/^#[0-9a-fA-F]{3,8}$/]',
+          message: 'Use design tokens from @juvaru/ui instead of hardcoded hex colors.',
+        },
+        {
+          selector: 'Property[key.name="fontSize"] > Literal[value=/^\\d+$/]',
+          message: 'Use tokens.typography.sizes.* instead of magic fontSize literals.',
+        },
+      ],
+    },
+  },
+  {
+    files: ['scripts/*.mjs'],
+    languageOptions: {
+      globals: {
+        console: 'readonly',
+      },
+    },
+  },
+  {
     files: ['apps/mobile/metro.config.js', 'apps/mobile/plugins/*.js'],
     languageOptions: {
       globals: {

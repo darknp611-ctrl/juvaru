@@ -1,0 +1,65 @@
+import React from 'react';
+import { StyleSheet, Text, TextInput, View, type KeyboardTypeOptions } from 'react-native';
+import { tokens } from '../theme/tokens';
+import { useTheme } from '../theme/ThemeProvider';
+
+export interface InputProps {
+  label: string;
+  value: string;
+  onChangeText: (text: string) => void;
+  placeholder?: string;
+  keyboardType?: KeyboardTypeOptions;
+  testID?: string;
+}
+
+export function Input({
+  label,
+  value,
+  onChangeText,
+  placeholder,
+  keyboardType = 'default',
+  testID,
+}: InputProps) {
+  const { colors } = useTheme();
+
+  return (
+    <View style={styles.wrapper}>
+      <Text style={[styles.label, { color: colors.textMuted }]}>{label}</Text>
+      <TextInput
+        accessibilityLabel={label}
+        keyboardType={keyboardType}
+        onChangeText={onChangeText}
+        placeholder={placeholder}
+        placeholderTextColor={colors.textMuted}
+        testID={testID}
+        value={value}
+        style={[
+          styles.input,
+          {
+            backgroundColor: colors.surface,
+            borderColor: colors.border,
+            color: colors.text,
+          },
+        ]}
+      />
+    </View>
+  );
+}
+
+const styles = StyleSheet.create({
+  wrapper: {
+    marginBottom: tokens.spacing.md,
+  },
+  label: {
+    fontSize: tokens.typography.sizes.caption,
+    fontWeight: tokens.typography.weights.medium,
+    marginBottom: tokens.spacing.xs,
+  },
+  input: {
+    minHeight: 48,
+    borderWidth: 1,
+    borderRadius: tokens.radius.sm,
+    paddingHorizontal: tokens.spacing.md,
+    fontSize: tokens.typography.sizes.body,
+  },
+});

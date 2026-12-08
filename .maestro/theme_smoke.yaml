@@ -1,0 +1,27 @@
+appId: com.juvaru.app
+tags:
+  - smoke
+---
+- launchApp
+- assertVisible:
+    id: "juvaru-home-screen"
+- scrollUntilVisible:
+    element:
+      id: "theme-mode-dark"
+    direction: DOWN
+- tapOn:
+    id: "theme-mode-dark"
+- tapOn:
+    id: "theme-mode-light"
+- scrollUntilVisible:
+    element:
+      id: "open-playground-btn"
+    direction: UP
+- tapOn:
+    id: "open-playground-btn"
+- assertVisible:
+    id: "design-playground-screen"
+- tapOn:
+    id: "playground-close-btn"
+- assertVisible:
+    id: "juvaru-home-screen"

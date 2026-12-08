@@ -1,0 +1,68 @@
+import React from 'react';
+import { StyleSheet, Text, View } from 'react-native';
+import { tokens } from '../theme/tokens';
+import { useTheme } from '../theme/ThemeProvider';
+
+export interface AmountProps {
+  amountMinor: number;
+  currency: string;
+  direction?: 'owed' | 'owe' | 'neutral';
+  label?: string;
+  size?: 'display' | 'title' | 'body';
+  testID?: string;
+}
+
+export function Amount({
+  amountMinor,
+  currency,
+  direction = 'neutral',
+  label,
+  size = 'body',
+  testID,
+}: AmountProps) {
+  const { colors } = useTheme();
+  const absMajor = (Math.abs(amountMinor) / 100).toFixed(2);
+  const sign = direction === 'owed' ? '+' : direction === 'owe' ? '−' : '';
+  const defaultLabel =
+    direction === 'owed' ? 'owed to you' : direction === 'owe' ? 'you owe' : '';
+  const resolvedLabel = label ?? defaultLabel;
+
+  const color =
+    direction === 'owed'
+      ? colors.positive
+      : direction === 'owe'
+      ? colors.negative
+      : colors.text;
+
+  const fontSize = tokens.typography.sizes[size];
+
+  return (
+    <View style={styles.container}>
+      <Text
+        testID={testID}
+        accessibilityLabel={`${sign}${currency} ${absMajor}${resolvedLabel ? `, ${resolvedLabel}` : ''}`}
+        style={[styles.amount, { color, fontSize }]}
+      >
+        {sign}
+        {currency} {absMajor}
+      </Text>
+      {resolvedLabel ? (
+        <Text style={[styles.label, { color }]}>{resolvedLabel}</Text>
+      ) : null}
+    </View>
+  );
+}
+
+const styles = StyleSheet.create({
+  container: {
+    alignItems: 'flex-end',
+  },
+  amount: {
+    fontWeight: tokens.typography.weights.bold,
+    fontVariant: ['tabular-nums'],
+  },
+  label: {
+    fontSize: tokens.typography.sizes.caption,
+    fontWeight: tokens.typography.weights.medium,
+  },
+});
