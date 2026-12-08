@@ -1,0 +1,220 @@
+import React, { useState } from 'react';
+import { ScrollView, StyleSheet, Text, View } from 'react-native';
+import { DEFAULT_WALLET_ALLOWLIST } from '@juvaru/core';
+import { Button, Card, Chip, Toggle, tokens, useTheme, type ThemeMode } from '@juvaru/ui';
+import type { AppDataSnapshot, Route } from '../types/navigation';
+
+export interface SettingsScreenProps {
+  data: AppDataSnapshot;
+  onToggleAllowlistPkg: (pkg: string, enabled: boolean) => Promise<void>;
+  onToggleTestPkg: (enabled: boolean) => void;
+  onSyncNow: () => Promise<void>;
+  onExportData: () => Promise<string>;
+  onDeleteAccount: () => Promise<void>;
+  onNavigate: (route: Route) => void;
+}
+
+const KNOWN_WALLET_APPS: ReadonlyArray<{ readonly pkg: string; readonly label: string }> = [
+  { pkg: 'com.google.android.apps.walletnfcrel', label: 'Google Wallet' },
+  { pkg: 'com.samsung.android.spay', label: 'Samsung Wallet' },
+  { pkg: 'com.paypal.android.p2pmobile', label: 'PayPal' },
+  { pkg: 'com.chase.sig.android', label: 'Chase Mobile' },
+  { pkg: 'net.bnpparibas.mescomptes', label: 'BNP Paribas' },
+  { pkg: 'com.rbc.mobile.android', label: 'RBC Mobile' },
+];
+
+export function SettingsScreen({
+  data,
+  onToggleAllowlistPkg,
+  onToggleTestPkg,
+  onSyncNow,
+  onExportData,
+  onDeleteAccount,
+  onNavigate,
+}: SettingsScreenProps) {
+  const { colors, mode, setMode } = useTheme();
+  const [exportPreview, setExportPreview] = useState<string | null>(null);
+  const [confirmDelete, setConfirmDelete] = useState(false);
+  const [statusMsg, setStatusMsg] = useState<string | null>(null);
+
+  const canOpenPlayground = __DEV__ || data.isDebugBuild;
+  const themeModes: ThemeMode[] = ['light', 'dark', 'system'];
+  const allowSet = new Set(
+    data.allowlist.length > 0 ? data.allowlist : Array.from(DEFAULT_WALLET_ALLOWLIST)
+  );
+
+  const handleExport = async () => {
+    const json = await onExportData();
+    setExportPreview(json.slice(0, 500));
+  };
+
+  const handleDelete = async () => {
+    await onDeleteAccount();
+    setConfirmDelete(false);
+    setStatusMsg('Private personal spaces deleted and local profile anonymized.');
+  };
+
+  return (
+    <ScrollView contentContainerStyle={styles.container} testID="settings-screen">
+      <Text style={[styles.screenTitle, { color: colors.text }]}>Settings</Text>
+
+      <Card testID="settings-account-card">
+        <Text style={[styles.sectionTitle, { color: colors.text }]}>Account & Sync</Text>
+        <Text style={[styles.body, { color: colors.textMuted }]}>
+          {data.authEmail ? `Signed in: ${data.authEmail}` : 'Offline local-first mode'}
+        </Text>
+        <Text style={[styles.body, { color: colors.textMuted }]}>
+          Pending outbox: {data.pendingOutboxCount} | Conflicts: {data.conflictOutboxCount}
+        </Text>
+        <View style={styles.btnStack}>
+          <Button
+            label={data.authEmail ? 'Manage Account' : 'Sign In / Create Account'}
+            variant="secondary"
+            testID="settings-auth-btn"
+            onPress={() => onNavigate({ name: 'auth' })}
+          />
+          <Button
+            label="Sync Outbox Now"
+            variant="secondary"
+            testID="settings-sync-btn"
+            onPress={() => void onSyncNow()}
+          />
+        </View>
+      </Card>
+
+      <Card testID="settings-capture-card">
+        <Text style={[styles.sectionTitle, { color: colors.text }]}>Payment Capture</Text>
+        <Text style={[styles.body, { color: colors.textMuted }]}>
+          Notification Access: {data.hasNotificationAccess ? 'ENABLED' : 'DISABLED'}
+        </Text>
+        <View style={styles.btnStack}>
+          <Button
+            label="Capture Privacy & Permissions"
+            variant="secondary"
+            testID="settings-onboarding-btn"
+            onPress={() => onNavigate({ name: 'captureOnboarding' })}
+          />
+        </View>
+        <View style={styles.allowlistWrap}>
+          {KNOWN_WALLET_APPS.map((app, idx) => (
+            <Toggle
+              key={app.pkg}
+              label={app.label}
+              description={app.pkg}
+              value={allowSet.has(app.pkg)}
+              testID={`settings-allowlist-${idx}`}
+              onValueChange={(next) => void onToggleAllowlistPkg(app.pkg, next)}
+            />
+          ))}
+          {data.isDebugBuild ? (
+            <Toggle
+              label="Debug Shell Allowlist (adb)"
+              description="Debug builds only"
+              value={data.testPkgAllowed}
+              testID="settings-debug-allowlist-toggle"
+              onValueChange={onToggleTestPkg}
+            />
+          ) : null}
+        </View>
+      </Card>
+
+      <Card testID="settings-theme-card">
+        <Text style={[styles.sectionTitle, { color: colors.text }]}>Appearance</Text>
+        <View style={styles.chipRow}>
+          {themeModes.map((m) => (
+            <Chip
+              key={m}
+              label={`Theme: ${m}`}
+              selected={mode === m}
+              testID={`settings-theme-${m}`}
+              onPress={() => setMode(m)}
+            />
+          ))}
+        </View>
+        {canOpenPlayground ? (
+          <View style={styles.btnStack}>
+            <Button
+              label="Open Design Playground"
+              variant="secondary"
+              testID="settings-playground-btn"
+              onPress={() => onNavigate({ name: 'playground' })}
+            />
+          </View>
+        ) : null}
+      </Card>
+
+      <Card testID="settings-privacy-card">
+        <Text style={[styles.sectionTitle, { color: colors.text }]}>Privacy & Data</Text>
+        <View style={styles.btnStack}>
+          <Button
+            label="Export Local Data (JSON)"
+            variant="secondary"
+            testID="settings-export-btn"
+            onPress={() => void handleExport()}
+          />
+          {!confirmDelete ? (
+            <Button
+              label="Delete & Anonymize Account"
+              variant="ghost"
+              testID="settings-delete-btn"
+              onPress={() => setConfirmDelete(true)}
+            />
+          ) : (
+            <Button
+              label="Confirm Delete Private Data"
+              testID="settings-confirm-delete-btn"
+              onPress={() => void handleDelete()}
+            />
+          )}
+        </View>
+        {exportPreview ? (
+          <Text style={[styles.mono, { color: colors.textMuted }]} testID="settings-export-preview">
+            {exportPreview}
+          </Text>
+        ) : null}
+        {statusMsg ? (
+          <Text style={[styles.body, { color: colors.positive }]} testID="settings-status-text">
+            {statusMsg}
+          </Text>
+        ) : null}
+      </Card>
+    </ScrollView>
+  );
+}
+
+const styles = StyleSheet.create({
+  container: {
+    padding: tokens.spacing.lg,
+    gap: tokens.spacing.md,
+  },
+  screenTitle: {
+    fontSize: tokens.typography.sizes.display,
+    fontWeight: tokens.typography.weights.bold,
+  },
+  sectionTitle: {
+    fontSize: tokens.typography.sizes.title,
+    fontWeight: tokens.typography.weights.bold,
+    marginBottom: tokens.spacing.xs,
+  },
+  body: {
+    fontSize: tokens.typography.sizes.body,
+    marginBottom: tokens.spacing.xs,
+  },
+  btnStack: {
+    gap: tokens.spacing.sm,
+    marginTop: tokens.spacing.sm,
+  },
+  allowlistWrap: {
+    gap: tokens.spacing.sm,
+    marginTop: tokens.spacing.md,
+  },
+  chipRow: {
+    flexDirection: 'row',
+    flexWrap: 'wrap',
+    gap: tokens.spacing.sm,
+  },
+  mono: {
+    fontSize: tokens.typography.sizes.caption,
+    marginTop: tokens.spacing.sm,
+  },
+});

@@ -1,0 +1,663 @@
+import React, { useMemo, useState } from 'react';
+import { ScrollView, StyleSheet, Text, View } from 'react-native';
+import {
+  splitAdjustment,
+  splitEqual,
+  splitExact,
+  splitManualItemized,
+  splitPercent,
+  splitShares,
+  type ItemizedLine,
+  type LedgerEntry,
+  type SplitShare,
+  type SplitType,
+} from '@juvaru/core';
+import { Amount, Button, Card, Chip, Input, ListItem, tokens, useTheme } from '@juvaru/ui';
+import { ScreenHeader } from '../components/ScreenHeader';
+import type { AppDataSnapshot } from '../types/navigation';
+import { createUuidV4, formatMinorPlain, parseMajorToMinor } from '../utils/formatting';
+
+export interface AddExpenseScreenProps {
+  data: AppDataSnapshot;
+  captureId?: string;
+  prefillAmountMinor?: number;
+  prefillCurrency?: string;
+  prefillDescription?: string;
+  defaultGroupId?: string;
+  defaultFriendId?: string;
+  editTarget?: LedgerEntry;
+  onQuickAddFriend: (displayName: string) => Promise<string>;
+  onSaveExpense: (entry: LedgerEntry, confirmedCaptureId?: string) => Promise<void>;
+  onBack: () => void;
+}
+
+const CURRENCIES = ['USD', 'CAD', 'EUR', 'GBP'] as const;
+const SPLIT_TYPES: ReadonlyArray<{ readonly id: SplitType; readonly label: string }> = [
+  { id: 'equal', label: 'Equal' },
+  { id: 'exact', label: 'Exact' },
+  { id: 'percent', label: 'Percent' },
+  { id: 'shares', label: 'Shares' },
+  { id: 'adjustment', label: 'Adjust' },
+  { id: 'manual_itemized', label: 'Itemized' },
+];
+
+export function AddExpenseScreen({
+  data,
+  captureId,
+  prefillAmountMinor,
+  prefillCurrency,
+  prefillDescription,
+  defaultGroupId,
+  defaultFriendId,
+  editTarget,
+  onQuickAddFriend,
+  onSaveExpense,
+  onBack,
+}: AddExpenseScreenProps) {
+  const { colors } = useTheme();
+
+  const initialAmount = editTarget
+    ? formatMinorPlain(editTarget.amountMinor)
+    : prefillAmountMinor !== undefined
+    ? formatMinorPlain(prefillAmountMinor)
+    : '';
+
+  const [amountText, setAmountText] = useState(initialAmount);
+  const [currency, setCurrency] = useState(
+    editTarget?.currency ?? prefillCurrency ?? 'USD'
+  );
+  const [description, setDescription] = useState(
+    editTarget?.description ?? prefillDescription ?? ''
+  );
+  const [selectedGroupId, setSelectedGroupId] = useState<string | null>(
+    editTarget?.groupId ?? defaultGroupId ?? null
+  );
+  const [selectedFriendId, setSelectedFriendId] = useState<string | null>(
+    editTarget?.friendLinkId ?? defaultFriendId ?? null
+  );
+  const [splitType, setSplitType] = useState<SplitType>(
+    editTarget?.splitType ?? 'equal'
+  );
+  const [quickFriendName, setQuickFriendName] = useState('');
+
+  const availableParticipants = useMemo(() => {
+    const list: Array<{ id: string; label: string }> = [
+      { id: data.currentUserId, label: `${data.currentUserName} (You)` },
+    ];
+    if (selectedGroupId) {
+      for (const m of data.groupMembers.filter((gm) => gm.groupId === selectedGroupId)) {
+        const pid = m.userId ?? m.id;
+        if (!list.some((x) => x.id === pid)) {
+          list.push({ id: pid, label: m.displayName });
+        }
+      }
+    } else if (selectedFriendId) {
+      const friend = data.friends.find((f) => f.id === selectedFriendId);
+      if (friend) {
+        list.push({ id: friend.id, label: friend.displayName });
+      }
+    } else {
+      for (const f of data.friends) {
+        if (!list.some((x) => x.id === f.id)) {
+          list.push({ id: f.id, label: f.displayName });
+        }
+      }
+    }
+    return list;
+  }, [
+    data.currentUserId,
+    data.currentUserName,
+    data.friends,
+    data.groupMembers,
+    selectedFriendId,
+    selectedGroupId,
+  ]);
+
+  const [selectedParticipantIds, setSelectedParticipantIds] = useState<string[]>(() => {
+    if (editTarget) {
+      return editTarget.splits.map((s) => s.participantId);
+    }
+    return availableParticipants.map((p) => p.id);
+  });
+
+  const effectiveSelectedIds = useMemo(() => {
+    const validIds = new Set(availableParticipants.map((p) => p.id));
+    const kept = selectedParticipantIds.filter((id) => validIds.has(id));
+    if (kept.length > 0) return kept;
+    return availableParticipants.map((p) => p.id);
+  }, [availableParticipants, selectedParticipantIds]);
+
+  const [payerId, setPayerId] = useState<string>(
+    editTarget?.payers[0]?.participantId ?? data.currentUserId
+  );
+
+  // Per-participant split inputs
+  const [exactTexts, setExactTexts] = useState<Record<string, string>>({});
+  const [percentTexts, setPercentTexts] = useState<Record<string, string>>({});
+  const [shareTexts, setShareTexts] = useState<Record<string, string>>({});
+  const [adjustTexts, setAdjustTexts] = useState<Record<string, string>>({});
+
+  // Manual itemized lines
+  const [itemLines, setItemLines] = useState<ItemizedLine[]>([]);
+  const [draftItemAmount, setDraftItemAmount] = useState('');
+  const [draftItemParticipants, setDraftItemParticipants] = useState<string[]>([
+    data.currentUserId,
+  ]);
+  const [extraTaxText, setExtraTaxText] = useState('0.00');
+
+  const [errorMsg, setErrorMsg] = useState<string | null>(null);
+  const [busy, setBusy] = useState(false);
+
+  const toggleParticipant = (pid: string) => {
+    setSelectedParticipantIds((prev) =>
+      prev.includes(pid)
+        ? prev.length > 1
+          ? prev.filter((id) => id !== pid)
+          : prev
+        : [...prev, pid]
+    );
+  };
+
+  const handleSelectGroup = (gid: string | null) => {
+    setSelectedGroupId(gid);
+    if (gid) setSelectedFriendId(null);
+    const nextIds = [data.currentUserId];
+    if (gid) {
+      for (const m of data.groupMembers.filter((gm) => gm.groupId === gid)) {
+        const pid = m.userId ?? m.id;
+        if (!nextIds.includes(pid)) nextIds.push(pid);
+      }
+    }
+    setSelectedParticipantIds(nextIds);
+  };
+
+  const handleSelectFriend = (fid: string | null) => {
+    setSelectedFriendId(fid);
+    if (fid) setSelectedGroupId(null);
+    setSelectedParticipantIds(fid ? [data.currentUserId, fid] : [data.currentUserId]);
+  };
+
+  const handleAddItemLine = () => {
+    const minor = parseMajorToMinor(draftItemAmount);
+    if (minor === null || minor <= 0) {
+      setErrorMsg('Enter a positive item amount.');
+      return;
+    }
+    const validParticipants = draftItemParticipants.filter((id) =>
+      effectiveSelectedIds.includes(id)
+    );
+    const targetIds = validParticipants.length > 0 ? validParticipants : effectiveSelectedIds;
+    setItemLines((prev) => [...prev, { amountMinor: minor, participantIds: targetIds }]);
+    setDraftItemAmount('');
+    setErrorMsg(null);
+  };
+
+  const splitComputation = useMemo((): { shares: SplitShare[]; error: string | null } => {
+    const parsedTotal = parseMajorToMinor(amountText);
+    if (parsedTotal === null || parsedTotal <= 0) {
+      return { shares: [], error: 'Enter a valid positive total amount.' };
+    }
+    if (effectiveSelectedIds.length === 0) {
+      return { shares: [], error: 'Select at least one participant.' };
+    }
+
+    try {
+      switch (splitType) {
+        case 'equal':
+          return { shares: splitEqual(parsedTotal, effectiveSelectedIds), error: null };
+        case 'exact': {
+          const allocs = effectiveSelectedIds.map((pid) => ({
+            participantId: pid,
+            amountMinor: parseMajorToMinor(exactTexts[pid] ?? '0') ?? -1,
+          }));
+          return { shares: splitExact(parsedTotal, allocs), error: null };
+        }
+        case 'percent': {
+          const allocs = effectiveSelectedIds.map((pid) => ({
+            participantId: pid,
+            // parseMajorToMinor("50") -> 5000 bps = 50.00% without floats
+            basisPoints: parseMajorToMinor(percentTexts[pid] ?? '0') ?? -1,
+          }));
+          return { shares: splitPercent(parsedTotal, allocs), error: null };
+        }
+        case 'shares': {
+          const allocs = effectiveSelectedIds.map((pid) => ({
+            participantId: pid,
+            weight: Number.parseInt(shareTexts[pid] ?? '1', 10),
+          }));
+          return { shares: splitShares(parsedTotal, allocs), error: null };
+        }
+        case 'adjustment': {
+          const allocs = effectiveSelectedIds.map((pid) => {
+            const raw = (adjustTexts[pid] ?? '0').trim();
+            const isNeg = raw.startsWith('-');
+            const absMinor = parseMajorToMinor(isNeg ? raw.slice(1) : raw);
+            return {
+              participantId: pid,
+              adjustmentMinor: absMinor === null ? Number.NaN : isNeg ? -absMinor : absMinor,
+            };
+          });
+          return { shares: splitAdjustment(parsedTotal, allocs), error: null };
+        }
+        case 'manual_itemized': {
+          const extraMinor = parseMajorToMinor(extraTaxText) ?? 0;
+          const shares = splitManualItemized(itemLines, extraMinor, effectiveSelectedIds);
+          const sum = shares.reduce((acc, s) => acc + s.shareMinor, 0);
+          if (sum !== parsedTotal) {
+            return {
+              shares,
+              error: `Itemized total (${formatMinorPlain(sum)}) must equal ${formatMinorPlain(parsedTotal)}.`,
+            };
+          }
+          return { shares, error: null };
+        }
+      }
+    } catch (err) {
+      return {
+        shares: [],
+        error: err instanceof Error ? err.message : 'Invalid split values',
+      };
+    }
+  }, [
+    adjustTexts,
+    amountText,
+    effectiveSelectedIds,
+    exactTexts,
+    extraTaxText,
+    itemLines,
+    percentTexts,
+    shareTexts,
+    splitType,
+  ]);
+
+  const handleQuickAddFriend = async () => {
+    if (!quickFriendName.trim()) return;
+    setBusy(true);
+    try {
+      const friendId = await onQuickAddFriend(quickFriendName.trim());
+      setQuickFriendName('');
+      setSelectedGroupId(null);
+      setSelectedFriendId(friendId);
+      setSelectedParticipantIds([data.currentUserId, friendId]);
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const handleSave = async () => {
+    const totalMinor = parseMajorToMinor(amountText);
+    if (totalMinor === null || totalMinor <= 0) {
+      setErrorMsg('Enter a positive amount first.');
+      return;
+    }
+    if (!description.trim()) {
+      setErrorMsg('Enter a description.');
+      return;
+    }
+    if (splitComputation.error || splitComputation.shares.length === 0) {
+      setErrorMsg(splitComputation.error ?? 'Check split allocations.');
+      return;
+    }
+
+    setErrorMsg(null);
+    setBusy(true);
+    try {
+      const entry: LedgerEntry = {
+        id: createUuidV4(),
+        idempotencyKey: createUuidV4(),
+        kind: editTarget ? 'EDIT' : 'EXPENSE',
+        targetEntryId: editTarget ? editTarget.targetEntryId ?? editTarget.id : null,
+        groupId: selectedGroupId,
+        friendLinkId: selectedFriendId,
+        createdBy: data.currentUserId,
+        amountMinor: totalMinor,
+        currency,
+        exchangeRateMicros: 1_000_000,
+        splitType,
+        payers: [{ participantId: payerId, paidMinor: totalMinor }],
+        splits: splitComputation.shares,
+        description: description.trim(),
+        version: editTarget ? editTarget.version + 1 : 1,
+        createdAtMs: Date.now(),
+      };
+      await onSaveExpense(entry, captureId);
+      onBack();
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const nameById = new Map(availableParticipants.map((p) => [p.id, p.label]));
+
+  return (
+    <View style={styles.root} testID="add-expense-screen">
+      <ScreenHeader
+        title={editTarget ? 'Edit Expense' : captureId ? 'Confirm Captured Expense' : 'Add Expense'}
+        subtitle={captureId ? 'Review and confirm before sharing' : 'Amount first, 6 split modes'}
+        onBack={onBack}
+      />
+      <ScrollView contentContainerStyle={styles.container}>
+        <Card>
+          <Input
+            label="Total Amount"
+            value={amountText}
+            onChangeText={setAmountText}
+            placeholder="0.00"
+            keyboardType="decimal-pad"
+            testID="expense-amount-input"
+          />
+          <Text style={[styles.label, { color: colors.textMuted }]}>Currency</Text>
+          <View style={styles.chipRow}>
+            {CURRENCIES.map((c) => (
+              <Chip
+                key={c}
+                label={c}
+                selected={currency === c}
+                testID={`expense-currency-${c}`}
+                onPress={() => setCurrency(c)}
+              />
+            ))}
+          </View>
+          <View style={styles.spacer} />
+          <Input
+            label="Description"
+            value={description}
+            onChangeText={setDescription}
+            placeholder="Dinner, groceries, ride..."
+            testID="expense-description-input"
+          />
+        </Card>
+
+        <Card>
+          <Text style={[styles.sectionTitle, { color: colors.text }]}>Share With</Text>
+          {data.groups.length > 0 ? (
+            <>
+              <Text style={[styles.label, { color: colors.textMuted }]}>Groups</Text>
+              <View style={styles.chipRow}>
+                {data.groups
+                  .filter((g) => !g.archivedAt)
+                  .map((g, idx) => (
+                    <Chip
+                      key={g.id}
+                      label={g.name}
+                      selected={selectedGroupId === g.id}
+                      testID={`expense-group-chip-${idx}`}
+                      onPress={() =>
+                        handleSelectGroup(selectedGroupId === g.id ? null : g.id)
+                      }
+                    />
+                  ))}
+              </View>
+            </>
+          ) : null}
+
+          {data.friends.length > 0 ? (
+            <>
+              <Text style={[styles.label, { color: colors.textMuted, marginTop: tokens.spacing.sm }]}>
+                Friends (1:1)
+              </Text>
+              <View style={styles.chipRow}>
+                {data.friends.map((f, idx) => (
+                  <Chip
+                    key={f.id}
+                    label={f.displayName}
+                    selected={selectedFriendId === f.id}
+                    testID={`expense-friend-chip-${idx}`}
+                    onPress={() =>
+                      handleSelectFriend(selectedFriendId === f.id ? null : f.id)
+                    }
+                  />
+                ))}
+              </View>
+            </>
+          ) : null}
+
+          {data.groups.length === 0 && data.friends.length === 0 ? (
+            <View style={styles.inlineFriend}>
+              <Input
+                label="Quick Add Friend to Split With"
+                value={quickFriendName}
+                onChangeText={setQuickFriendName}
+                placeholder="e.g. Sam"
+                testID="expense-quick-friend-input"
+              />
+              <Button
+                label="Add Friend"
+                variant="secondary"
+                disabled={busy || !quickFriendName.trim()}
+                testID="expense-quick-friend-btn"
+                onPress={() => void handleQuickAddFriend()}
+              />
+            </View>
+          ) : null}
+
+          <Text style={[styles.label, { color: colors.textMuted, marginTop: tokens.spacing.md }]}>
+            Participants
+          </Text>
+          <View style={styles.chipRow}>
+            {availableParticipants.map((p, idx) => (
+              <Chip
+                key={p.id}
+                label={p.label}
+                selected={effectiveSelectedIds.includes(p.id)}
+                testID={`expense-participant-chip-${idx}`}
+                onPress={() => toggleParticipant(p.id)}
+              />
+            ))}
+          </View>
+
+          <Text style={[styles.label, { color: colors.textMuted, marginTop: tokens.spacing.md }]}>
+            Paid By
+          </Text>
+          <View style={styles.chipRow}>
+            {availableParticipants.map((p, idx) => (
+              <Chip
+                key={p.id}
+                label={p.label}
+                selected={payerId === p.id}
+                testID={`expense-payer-chip-${idx}`}
+                onPress={() => setPayerId(p.id)}
+              />
+            ))}
+          </View>
+        </Card>
+
+        <Card>
+          <Text style={[styles.sectionTitle, { color: colors.text }]}>Split Mode</Text>
+          <View style={styles.chipRow}>
+            {SPLIT_TYPES.map((st) => (
+              <Chip
+                key={st.id}
+                label={st.label}
+                selected={splitType === st.id}
+                testID={`split-type-${st.id}`}
+                onPress={() => setSplitType(st.id)}
+              />
+            ))}
+          </View>
+
+          {splitType === 'exact' ? (
+            <View style={styles.splitInputs}>
+              {effectiveSelectedIds.map((pid, idx) => (
+                <Input
+                  key={pid}
+                  label={`${nameById.get(pid) ?? pid} Exact (${currency})`}
+                  value={exactTexts[pid] ?? ''}
+                  onChangeText={(val) => setExactTexts((prev) => ({ ...prev, [pid]: val }))}
+                  placeholder="0.00"
+                  keyboardType="decimal-pad"
+                  testID={`split-exact-input-${idx}`}
+                />
+              ))}
+            </View>
+          ) : null}
+
+          {splitType === 'percent' ? (
+            <View style={styles.splitInputs}>
+              {effectiveSelectedIds.map((pid, idx) => (
+                <Input
+                  key={pid}
+                  label={`${nameById.get(pid) ?? pid} Percent (%)`}
+                  value={percentTexts[pid] ?? ''}
+                  onChangeText={(val) => setPercentTexts((prev) => ({ ...prev, [pid]: val }))}
+                  placeholder="50.00"
+                  keyboardType="decimal-pad"
+                  testID={`split-percent-input-${idx}`}
+                />
+              ))}
+            </View>
+          ) : null}
+
+          {splitType === 'shares' ? (
+            <View style={styles.splitInputs}>
+              {effectiveSelectedIds.map((pid, idx) => (
+                <Input
+                  key={pid}
+                  label={`${nameById.get(pid) ?? pid} Shares`}
+                  value={shareTexts[pid] ?? '1'}
+                  onChangeText={(val) => setShareTexts((prev) => ({ ...prev, [pid]: val }))}
+                  placeholder="1"
+                  keyboardType="number-pad"
+                  testID={`split-shares-input-${idx}`}
+                />
+              ))}
+            </View>
+          ) : null}
+
+          {splitType === 'adjustment' ? (
+            <View style={styles.splitInputs}>
+              {effectiveSelectedIds.map((pid, idx) => (
+                <Input
+                  key={pid}
+                  label={`${nameById.get(pid) ?? pid} Adjustment (+/- ${currency})`}
+                  value={adjustTexts[pid] ?? '0'}
+                  onChangeText={(val) => setAdjustTexts((prev) => ({ ...prev, [pid]: val }))}
+                  placeholder="0.00 or -2.00"
+                  keyboardType="numbers-and-punctuation"
+                  testID={`split-adjustment-input-${idx}`}
+                />
+              ))}
+            </View>
+          ) : null}
+
+          {splitType === 'manual_itemized' ? (
+            <View style={styles.splitInputs}>
+              <Input
+                label={`Item Amount (${currency})`}
+                value={draftItemAmount}
+                onChangeText={setDraftItemAmount}
+                placeholder="10.00"
+                keyboardType="decimal-pad"
+                testID="itemized-amount-input"
+              />
+              <Text style={[styles.label, { color: colors.textMuted }]}>Item Shared By</Text>
+              <View style={styles.chipRow}>
+                {effectiveSelectedIds.map((pid, idx) => {
+                  const chosen = draftItemParticipants.includes(pid);
+                  return (
+                    <Chip
+                      key={pid}
+                      label={nameById.get(pid) ?? pid}
+                      selected={chosen}
+                      testID={`itemized-participant-${idx}`}
+                      onPress={() =>
+                        setDraftItemParticipants((prev) =>
+                          prev.includes(pid) ? prev.filter((x) => x !== pid) : [...prev, pid]
+                        )
+                      }
+                    />
+                  );
+                })}
+              </View>
+              <Button
+                label={`Add Line Item (${itemLines.length} added)`}
+                variant="secondary"
+                testID="itemized-add-line-btn"
+                onPress={handleAddItemLine}
+              />
+              <Input
+                label={`Tax / Tip Extra (${currency})`}
+                value={extraTaxText}
+                onChangeText={setExtraTaxText}
+                placeholder="0.00"
+                keyboardType="decimal-pad"
+                testID="itemized-extra-input"
+              />
+            </View>
+          ) : null}
+        </Card>
+
+        <Card testID="split-preview-card">
+          <Text style={[styles.sectionTitle, { color: colors.text }]}>Split Preview</Text>
+          {splitComputation.error ? (
+            <Text style={[styles.error, { color: colors.warning }]} testID="split-preview-error">
+              {splitComputation.error}
+            </Text>
+          ) : (
+            splitComputation.shares.map((s, idx) => (
+              <ListItem
+                key={s.participantId}
+                title={nameById.get(s.participantId) ?? s.participantId}
+                testID={`split-preview-item-${idx}`}
+                right={<Amount amountMinor={s.shareMinor} currency={currency} />}
+              />
+            ))
+          )}
+        </Card>
+
+        {errorMsg ? (
+          <Text style={[styles.error, { color: colors.negative }]} testID="expense-error-text">
+            {errorMsg}
+          </Text>
+        ) : null}
+
+        <Button
+          label={editTarget ? 'Save Revision' : 'Save Expense'}
+          disabled={busy}
+          testID="save-expense-btn"
+          onPress={() => void handleSave()}
+        />
+      </ScrollView>
+    </View>
+  );
+}
+
+const styles = StyleSheet.create({
+  root: {
+    flex: 1,
+  },
+  container: {
+    padding: tokens.spacing.lg,
+    gap: tokens.spacing.md,
+  },
+  sectionTitle: {
+    fontSize: tokens.typography.sizes.title,
+    fontWeight: tokens.typography.weights.bold,
+    marginBottom: tokens.spacing.sm,
+  },
+  label: {
+    fontSize: tokens.typography.sizes.caption,
+    fontWeight: tokens.typography.weights.medium,
+    marginBottom: tokens.spacing.xs,
+  },
+  chipRow: {
+    flexDirection: 'row',
+    flexWrap: 'wrap',
+    gap: tokens.spacing.sm,
+  },
+  spacer: {
+    height: tokens.spacing.md,
+  },
+  inlineFriend: {
+    marginTop: tokens.spacing.sm,
+    gap: tokens.spacing.xs,
+  },
+  splitInputs: {
+    marginTop: tokens.spacing.md,
+    gap: tokens.spacing.sm,
+  },
+  error: {
+    fontSize: tokens.typography.sizes.body,
+    fontWeight: tokens.typography.weights.semibold,
+  },
+});

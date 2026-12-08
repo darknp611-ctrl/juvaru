@@ -1,0 +1,43 @@
+appId: com.juvaru.app
+tags:
+  - smoke
+---
+- launchApp
+- assertVisible:
+    id: "juvaru-home-screen"
+- tapOn:
+    id: "nav-tab-groups"
+- assertVisible:
+    id: "groups-screen"
+- tapOn:
+    id: "nav-tab-friends"
+- assertVisible:
+    id: "friends-screen"
+- tapOn:
+    id: "nav-tab-personal"
+- assertVisible:
+    id: "personal-spaces-screen"
+- tapOn:
+    id: "nav-tab-settings"
+- assertVisible:
+    id: "settings-screen"
+- tapOn:
+    id: "settings-onboarding-btn"
+- assertVisible:
+    id: "capture-onboarding-screen"
+- tapOn:
+    id: "screen-back-btn"
+- assertVisible:
+    id: "settings-screen"
+- tapOn:
+    id: "settings-auth-btn"
+- assertVisible:
+    id: "auth-screen"
+- tapOn:
+    id: "screen-back-btn"
+- assertVisible:
+    id: "settings-screen"
+- tapOn:
+    id: "nav-tab-home"
+- assertVisible:
+    id: "juvaru-home-screen"

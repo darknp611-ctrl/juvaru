@@ -1,0 +1,92 @@
+appId: com.juvaru.app
+tags:
+  - full
+---
+- launchApp:
+    clearState: true
+- assertVisible:
+    id: "juvaru-home-screen"
+- tapOn:
+    id: "nav-tab-groups"
+- assertVisible:
+    id: "groups-screen"
+- tapOn:
+    id: "group-name-input"
+- inputText: "Montreal Trip"
+- hideKeyboard
+- tapOn:
+    id: "group-members-input"
+- inputText: "Sam"
+- hideKeyboard
+- tapOn:
+    id: "create-group-btn"
+- assertVisible: "Montreal Trip"
+- tapOn:
+    id: "group-item-0"
+- assertVisible:
+    id: "group-detail-screen"
+- tapOn:
+    id: "group-add-expense-btn"
+- assertVisible:
+    id: "add-expense-screen"
+- tapOn:
+    id: "expense-amount-input"
+- inputText: "30.00"
+- hideKeyboard
+- tapOn:
+    id: "expense-description-input"
+- inputText: "Dinner"
+- hideKeyboard
+- scrollUntilVisible:
+    element:
+      id: "save-expense-btn"
+    direction: DOWN
+- tapOn:
+    id: "save-expense-btn"
+- assertVisible:
+    id: "group-detail-screen"
+- assertVisible: "Sam pays You"
+- scrollUntilVisible:
+    element:
+      id: "group-expense-item-0"
+    direction: DOWN
+- tapOn:
+    id: "group-expense-item-0"
+- assertVisible:
+    id: "expense-detail-screen"
+- scrollUntilVisible:
+    element:
+      id: "expense-comment-input"
+    direction: DOWN
+- tapOn:
+    id: "expense-comment-input"
+- inputText: "Split check"
+- hideKeyboard
+- tapOn:
+    id: "expense-comment-btn"
+- scrollUntilVisible:
+    element:
+      id: "expense-history-card"
+    direction: DOWN
+- assertVisible: "Split check"
+- tapOn:
+    id: "screen-back-btn"
+- assertVisible:
+    id: "group-detail-screen"
+- scrollUntilVisible:
+    element:
+      id: "group-transfer-0"
+    direction: UP
+- tapOn:
+    id: "group-transfer-0"
+- assertVisible:
+    id: "settle-up-screen"
+- scrollUntilVisible:
+    element:
+      id: "save-settlement-btn"
+    direction: DOWN
+- tapOn:
+    id: "save-settlement-btn"
+- assertVisible:
+    id: "group-detail-screen"
+- assertVisible: "All settled up in USD."

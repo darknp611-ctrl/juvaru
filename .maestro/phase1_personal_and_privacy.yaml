@@ -1,0 +1,60 @@
+appId: com.juvaru.app
+tags:
+  - full
+---
+- launchApp:
+    clearState: true
+- assertVisible:
+    id: "juvaru-home-screen"
+- tapOn:
+    id: "nav-tab-personal"
+- assertVisible:
+    id: "personal-spaces-screen"
+- scrollUntilVisible:
+    element:
+      id: "personal-amount-input"
+    direction: DOWN
+- tapOn:
+    id: "personal-amount-input"
+- inputText: "12.50"
+- hideKeyboard
+- tapOn:
+    id: "personal-merchant-input"
+- inputText: "Airport Coffee"
+- hideKeyboard
+- scrollUntilVisible:
+    element:
+      id: "personal-reimbursable-toggle"
+    direction: DOWN
+- tapOn:
+    id: "personal-reimbursable-toggle"
+- scrollUntilVisible:
+    element:
+      id: "personal-add-btn"
+    direction: DOWN
+- tapOn:
+    id: "personal-add-btn"
+- scrollUntilVisible:
+    element:
+      id: "personal-entries-card"
+    direction: DOWN
+- assertVisible: "Airport Coffee"
+- scrollUntilVisible:
+    element:
+      id: "personal-close-month-btn"
+    direction: DOWN
+- tapOn:
+    id: "personal-close-month-btn"
+- assertVisible: "Month Closing • CLOSING RECORD"
+- tapOn:
+    id: "nav-tab-settings"
+- assertVisible:
+    id: "settings-screen"
+- scrollUntilVisible:
+    element:
+      id: "settings-export-btn"
+    direction: DOWN
+- tapOn:
+    id: "settings-export-btn"
+- assertVisible:
+    id: "settings-export-preview"

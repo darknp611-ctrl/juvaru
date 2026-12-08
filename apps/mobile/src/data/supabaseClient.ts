@@ -1,6 +1,7 @@
 import { createClient, type Session, type SupabaseClient } from '@supabase/supabase-js';
 import * as SecureStore from 'expo-secure-store';
 import type { LedgerEntry, OutboxMutation, SyncTransportResult } from '@juvaru/core';
+import { getPendingOutbox, saveOutboxReconciliation } from './localDb';
 
 const secureAuthStorage = {
   async getItem(key: string): Promise<string | null> {
@@ -37,6 +38,13 @@ export function getSupabaseClient(): SupabaseClient | null {
     },
   });
   return client;
+}
+
+export async function getCurrentSession(): Promise<Session | null> {
+  const sb = getSupabaseClient();
+  if (!sb) return null;
+  const { data } = await sb.auth.getSession();
+  return data.session;
 }
 
 export async function signInWithEmail(email: string, password: string): Promise<Session | null> {
@@ -99,4 +107,40 @@ export async function pushOutboxMutation(item: OutboxMutation): Promise<SyncTran
   }
 
   return { status: 'TRANSIENT_ERROR', errorMessage: `Unsupported entityType: ${item.entityType}` };
+}
+
+export async function flushOutboxToSupabase(): Promise<{
+  attempted: number;
+  synced: number;
+  conflicts: number;
+  pending: number;
+}> {
+  const pendingItems = await getPendingOutbox();
+  let synced = 0;
+  let conflicts = 0;
+  let remaining = 0;
+
+  for (const item of pendingItems) {
+    const result = await pushOutboxMutation(item);
+    const updated = await saveOutboxReconciliation(item, result, Date.now());
+    if (updated.status === 'SYNCED') synced += 1;
+    else if (updated.status === 'CONFLICT') conflicts += 1;
+    else remaining += 1;
+  }
+
+  return {
+    attempted: pendingItems.length,
+    synced,
+    conflicts,
+    pending: remaining,
+  };
+}
+
+export async function deleteAndAnonymizeRemoteAccount(userId: string): Promise<void> {
+  const sb = getSupabaseClient();
+  if (!sb) return;
+  const { error } = await sb
+    .schema('juvaru')
+    .rpc('delete_and_anonymize_account', { target_uid: userId });
+  if (error) throw error;
 }

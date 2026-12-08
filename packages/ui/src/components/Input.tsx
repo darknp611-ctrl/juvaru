@@ -9,6 +9,8 @@ export interface InputProps {
   onChangeText: (text: string) => void;
   placeholder?: string;
   keyboardType?: KeyboardTypeOptions;
+  secureTextEntry?: boolean;
+  autoCapitalize?: 'none' | 'sentences' | 'words' | 'characters';
   testID?: string;
 }
 
@@ -18,6 +20,8 @@ export function Input({
   onChangeText,
   placeholder,
   keyboardType = 'default',
+  secureTextEntry = false,
+  autoCapitalize = 'sentences',
   testID,
 }: InputProps) {
   const { colors } = useTheme();
@@ -27,10 +31,12 @@ export function Input({
       <Text style={[styles.label, { color: colors.textMuted }]}>{label}</Text>
       <TextInput
         accessibilityLabel={label}
+        autoCapitalize={autoCapitalize}
         keyboardType={keyboardType}
         onChangeText={onChangeText}
         placeholder={placeholder}
         placeholderTextColor={colors.textMuted}
+        secureTextEntry={secureTextEntry}
         testID={testID}
         value={value}
         style={[
