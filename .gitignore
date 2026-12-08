@@ -4,7 +4,10 @@ test-results/
 *.aab
 .gradle/
 android/.gradle/
+android/build/
 android/app/build/
+.expo/
+dist/
 supabase/.temp/
 supabase/.branches/
 .env

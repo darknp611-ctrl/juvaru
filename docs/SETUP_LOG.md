@@ -84,6 +84,10 @@
 - Pinned `e2e.ps1` and `verify-e2e-setup.ps1` to `emulator-*` (`--device emulator-5554`) so an attached physical phone (`R3CXB03JJ0F`) does not interfere.
 - Verified `scripts/e2e.ps1` (1/1 flow passed in 18s), `scripts/verify-e2e-setup.ps1` (8/8 PASS, exit 0), and `scripts/verify-setup.ps1` (11/11 PASS, exit 0).
 
-### E2E Step 11: Reports & Local Git Commit (Done)
-- Created `docs/SETUP_REPORT.md` and `docs/E2E_SETUP_REPORT.md`.
-- Initialized local git repository and committed `chore: e2e test environment` (not pushed).
+### Part 1 Step 12: Unified Verification (Done)
+- Updated `scripts/verify-setup.ps1` with all 15 required checks and ran it -> **15/15 PASS** (exit code 0).
+- Updated `docs/SETUP_REPORT.md`.
+
+### Part 2: Project Rules, Docs & Private GitHub Repo (Done)
+- Created `AGENTS.md`, `.agents/workflows/{checkpoint,resume,gate}.md`, `docs/{SPEC,ROADMAP,HANDOFF,PROGRESS_LOG,DECISIONS,TEST_PLAN,MANUAL_TEST_CHECKLIST}.md`.
+- Committed `chore: project rules and docs`, created private GitHub repo `juvaru`, and pushed `main`.

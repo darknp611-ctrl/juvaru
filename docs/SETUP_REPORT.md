@@ -28,8 +28,8 @@
 - Attached physical Android device (`R3CXB03JJ0F`) and emulator (`emulator-5554`) were both detected by `adb devices`.
 
 ## Verification Scripts
-- `scripts/verify-setup.ps1` — checks Git, `gh`, Node, npm, Java/JAVA_HOME, `ANDROID_HOME`, `adb`, `sdkmanager`, Docker, Supabase CLI, and connected devices.
-- `scripts/verify-e2e-setup.ps1` — checks Java, `adb`, emulator binary, Maestro CLI, `juvaru_test` AVD, boot readiness, Maestro smoke test, and notification injection.
+- `scripts/verify-setup.ps1` — unified 15-item check (`git + user config`, `gh auth`, `node`, `npm`, `java + JAVA_HOME`, `ANDROID_HOME`, `adb`, `sdkmanager`, `docker`, `supabase CLI`, `maestro`, `AVD exists`, `emulator boots`, `smoke flow`, `notification injection`).
+- `scripts/verify-e2e-setup.ps1` — dedicated 8-item E2E check.
 
 ## What You Still Need to Do
 - Open `C:\Users\dppar\Downloads\Project Juvaru` as your active workspace in Antigravity if it is not open yet.

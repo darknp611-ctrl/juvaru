@@ -5,6 +5,11 @@ $env:JAVA_HOME = [System.Environment]::GetEnvironmentVariable("JAVA_HOME", "User
 $env:ANDROID_HOME = [System.Environment]::GetEnvironmentVariable("ANDROID_HOME", "User")
 
 $repoRoot = Split-Path -Parent $PSScriptRoot
+$sdk = if ($env:ANDROID_HOME) { $env:ANDROID_HOME } else { Join-Path $env:LOCALAPPDATA "Android\Sdk" }
+$adbExe = Join-Path $sdk "platform-tools\adb.exe"
+$emulatorExe = Join-Path $sdk "emulator\emulator.exe"
+$sdkMgr = Join-Path $sdk "cmdline-tools\latest\bin\sdkmanager.bat"
+
 $results = New-Object System.Collections.Generic.List[object]
 function Add-Check {
     param([string]$Name, [bool]$Passed, [string]$Details)
@@ -34,7 +39,7 @@ Add-Check "npm" ($LASTEXITCODE -eq 0 -and $npmVer -match "^\d+") $npmVer
 
 # 5. java + JAVA_HOME
 $javaOut = (cmd /c "java -version 2>&1" | Out-String).Trim()
-$javaOk = ($javaOut -match 'version "17\.') -and ($env:JAVA_HOME -and (Test-Path $env:JAVA_HOME))
+$javaOk = ($javaOut -match 'version "(\d+)' -and ([int]$Matches[1] -ge 17)) -and ($env:JAVA_HOME -and (Test-Path $env:JAVA_HOME))
 Add-Check "java + JAVA_HOME" $javaOk "$($javaOut -split "`r?`n" | Select-Object -First 1) | JAVA_HOME=$env:JAVA_HOME"
 
 # 6. ANDROID_HOME
@@ -42,12 +47,10 @@ $ahOk = $env:ANDROID_HOME -and (Test-Path $env:ANDROID_HOME)
 Add-Check "ANDROID_HOME" $ahOk "$env:ANDROID_HOME"
 
 # 7. adb
-$adbExe = Join-Path $env:ANDROID_HOME "platform-tools\adb.exe"
 $adbOut = if (Test-Path $adbExe) { (& $adbExe version 2>&1 | Out-String).Trim() } else { "" }
 Add-Check "adb" ($adbOut -match "Android Debug Bridge") (($adbOut -split "`r?`n" | Select-Object -First 2) -join "; ")
 
 # 8. sdkmanager
-$sdkMgr = Join-Path $env:ANDROID_HOME "cmdline-tools\latest\bin\sdkmanager.bat"
 if (Test-Path $sdkMgr) {
     $sdkOut = (& $sdkMgr --list_installed 2>&1 | Out-String)
     $sdkOk = ($LASTEXITCODE -eq 0) -and ($sdkOut -match "platform-tools")
@@ -69,11 +72,58 @@ try {
     Pop-Location
 }
 
-# 11. connected devices
-$devOut = if (Test-Path $adbExe) { (& $adbExe devices 2>&1 | Out-String) } else { "" }
-$devMatches = [regex]::Matches($devOut, "(?m)^(\S+)\s+device\r?$")
-$devNames = ($devMatches | ForEach-Object { $_.Groups[1].Value }) -join ", "
-Add-Check "connected devices" ($devMatches.Count -gt 0) $(if ($devMatches.Count -gt 0) { $devNames } else { "None attached" })
+# 11. maestro
+$maestroCmd = Get-Command maestro -ErrorAction SilentlyContinue
+if ($maestroCmd) {
+    $mVer = (& maestro --version 2>&1 | Out-String).Trim() -split "`r?`n" | Select-Object -Last 1
+    Add-Check "maestro" ($LASTEXITCODE -eq 0) "maestro $mVer"
+} else {
+    Add-Check "maestro" $false "maestro not on PATH"
+}
+
+# 12. AVD exists
+$avds = if (Test-Path $emulatorExe) { (& $emulatorExe -list-avds 2>&1 | Out-String) } else { "" }
+$hasAvd = $avds -match "(?m)^juvaru_test\r?$"
+Add-Check "AVD exists" $hasAvd $(if ($hasAvd) { "juvaru_test" } else { "juvaru_test missing" })
+
+# 13-15. emulator boots, smoke flow, notification injection
+Push-Location $repoRoot
+try {
+    $bootOut = (& powershell.exe -NoProfile -ExecutionPolicy Bypass -File "$PSScriptRoot\start-emulator.ps1" 2>&1 | Out-String).Trim()
+    $bootOk = ($LASTEXITCODE -eq 0) -and ($bootOut -match "emulator ready")
+    Add-Check "emulator boots" $bootOk $(if ($bootOk) { "emulator ready" } else { $bootOut })
+
+    $emuSerial = $null
+    if (Test-Path $adbExe) {
+        $devOut = (& $adbExe devices 2>&1 | Out-String)
+        foreach ($line in ($devOut -split "`r?`n")) {
+            if ($line.Trim() -match '^(emulator-\d+)\s+device$') {
+                $emuSerial = $Matches[1]
+                break
+            }
+        }
+    }
+
+    if ($bootOk -and $maestroCmd -and $emuSerial) {
+        $smokeOut = (& maestro --device $emuSerial test ".maestro\smoke_settings.yaml" 2>&1 | Out-String).Trim()
+        $smokeOk = ($LASTEXITCODE -eq 0)
+        Add-Check "smoke flow" $smokeOk $(if ($smokeOk) { "smoke_settings.yaml passed on $emuSerial" } else { ($smokeOut -split "`r?`n" | Select-Object -Last 3) -join " " })
+    } else {
+        Add-Check "smoke flow" $false "Skipped because emulator or maestro failed"
+    }
+
+    if ($bootOk -and (Test-Path $adbExe) -and $emuSerial) {
+        & $adbExe -s $emuSerial shell "cmd notification post -t 'Test' juvaru_test 'Hello from adb'" 2>&1 | Out-Null
+        Start-Sleep -Seconds 1
+        $nList = (& $adbExe -s $emuSerial shell cmd notification list 2>&1 | Out-String)
+        $nOk = $nList -match "juvaru_test"
+        Add-Check "notification injection" $nOk $(if ($nOk) { "juvaru_test active in notification list ($emuSerial)" } else { "juvaru_test not found" })
+    } else {
+        Add-Check "notification injection" $false "Skipped because emulator or adb failed"
+    }
+} finally {
+    Pop-Location
+}
 
 $results | Format-Table -AutoSize
 $failed = @($results | Where-Object { $_.Status -eq "FAIL" })

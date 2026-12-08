@@ -1,0 +1,8 @@
+# Roadmap
+Phase 0 (2-4 wks): prove risky parts. Android capture PoC; iOS PoC plan; notification fixture corpus; decide funding ceiling, trademark/domain check. Gate: Android captures nearly all fixture payments correctly (measured), iOS rate documented honestly.
+Phase 1 (3-4 months): core product, Android closed beta. Foundation (auth, encrypted SQLite, outbox sync, append-only ledger, audit log, RLS); sharing (friends, groups, all splits, balances, simplified debts, settle-up, comments/disputes); capture (listener, signed parser config, dedup, refunds, Pending Inbox, quick actions); basic personal spaces. Gate: split/rounding tests pass, no cross-user leaks, beta users with measured wrong-split and missed-capture rates.
+Phase 2 (2-3 months): public Android launch. Monthly closing and carry-forward, reimbursements, budgets, merchant rules and on-device suggestions, Splitwise import, read-only balance links, recurring expenses, basic multi-currency, in-app account deletion/export, privacy policy, Play declarations, French localization.
+Phase 3 (2-3 months): iPhone. App Intents, Shortcuts templates, guided setup, Lock Screen widget, Action Button, share-sheet import, Apple Vision total-only receipt scan, capture-health screen. Best-effort; honest wording.
+Phase 4 (ongoing): charts and insights, CSV/PDF reports (employer reimbursement), subscription tracker, household and trip modes, digest mode, Wear OS tagging, Android total-only receipt scan.
+Later: bank feeds, email receipts, web dashboard, optional E2E-encrypted personal spaces, Interac e-Transfer deep links.
+Always: parser upkeep, security/privacy, cost monitoring, metrics (capture success, wrong-split rate, notification opt-outs, 30-day retention).
