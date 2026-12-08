@@ -6,6 +6,10 @@ Follow these steps on your physical Samsung phone after Phase 0 CI completes:
 1. On your phone's browser (or transfer via Quick Share/Drive), open your private GitHub repo `darknp611-ctrl/juvaru` → **Actions** tab → latest passing **CI** run → **Artifacts** → download **`juvaru-debug-apk`**.
 2. Extract the zip on your phone (My Files → tap the zip → Extract) and tap **`app-debug.apk`** to install it.
 3. If Android asks *"Allow from this source"* for My Files / Chrome, toggle it **On** and tap **Install**.
+4. **If Samsung still blocks installation ("App not installed" / "Blocked for security"):**
+   - Open **Settings → Security and privacy → Auto Blocker** and turn **Auto Blocker** **Off** temporarily while testing the debug APK (re-enable after testing if you prefer).
+   - If Google Play Protect prompts *"Unsafe app blocked"*, tap **More details → Install anyway** (debug APKs use a local test signing key, not a Play Store release key).
+   - If you previously installed an older `Juvaru` build with a different signing key, uninstall **Juvaru** first, then install `app-debug.apk`.
 
 ## 2. Allow Restricted Settings & Grant Notification Access
 1. Open **Settings → Apps → Juvaru**.
