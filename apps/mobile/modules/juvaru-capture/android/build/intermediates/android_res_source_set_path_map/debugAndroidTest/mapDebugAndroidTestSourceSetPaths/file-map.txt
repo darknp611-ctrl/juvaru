@@ -1,0 +1,5 @@
+com.juvaru.capture.test.juvaru-capture-updated_navigation_xml-0 C:\Users\dppar\Downloads\Project Juvaru\apps\mobile\modules\juvaru-capture\android\build\generated\updated_navigation_xml\debugAndroidTest
+com.juvaru.capture.test.juvaru-capture-packageDebugAndroidTestResources-1 C:\Users\dppar\Downloads\Project Juvaru\apps\mobile\modules\juvaru-capture\android\build\intermediates\incremental\debugAndroidTest\packageDebugAndroidTestResources\merged.dir
+com.juvaru.capture.test.juvaru-capture-packageDebugAndroidTestResources-2 C:\Users\dppar\Downloads\Project Juvaru\apps\mobile\modules\juvaru-capture\android\build\intermediates\incremental\debugAndroidTest\packageDebugAndroidTestResources\stripped.dir
+com.juvaru.capture.test.juvaru-capture-debugAndroidTest-3 C:\Users\dppar\Downloads\Project Juvaru\apps\mobile\modules\juvaru-capture\android\build\intermediates\merged_res\debugAndroidTest\mergeDebugAndroidTestResources
+gradleHome-0 C:\Users\dppar\.gradle

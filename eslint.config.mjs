@@ -28,7 +28,7 @@ export default tseslint.config(
     },
   },
   {
-    files: ['apps/mobile/metro.config.js'],
+    files: ['apps/mobile/metro.config.js', 'apps/mobile/plugins/*.js'],
     languageOptions: {
       globals: {
         require: 'readonly',

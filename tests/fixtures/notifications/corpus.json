@@ -1,0 +1,378 @@
+{
+  "schemaVersion": 1,
+  "description": "Juvaru Phase 0 notification parser fixture corpus (synthetic fixtures explicitly marked).",
+  "fixtures": [
+    {
+      "id": "gw-usd-posted-1",
+      "synthetic": true,
+      "packageName": "com.google.android.apps.walletnfcrel",
+      "language": "en",
+      "title": "Google Wallet",
+      "text": "Paid $14.50 at Trader Joe's with Visa •••• 4821",
+      "timestampMs": 1765160000000,
+      "expected": {
+        "shouldCapture": true,
+        "amountMinor": 1450,
+        "currency": "USD",
+        "merchant": "Trader Joe's",
+        "cardLast4": "4821",
+        "status": "POSTED"
+      }
+    },
+    {
+      "id": "gw-usd-pending-1",
+      "synthetic": true,
+      "packageName": "com.google.android.apps.walletnfcrel",
+      "language": "en",
+      "title": "Google Wallet",
+      "text": "Pending charge of $15.75 at Blue Bottle Coffee (Card 1122)",
+      "timestampMs": 1765160600000,
+      "expected": {
+        "shouldCapture": true,
+        "amountMinor": 1575,
+        "currency": "USD",
+        "merchant": "Blue Bottle Coffee",
+        "cardLast4": "1122",
+        "status": "PENDING"
+      }
+    },
+    {
+      "id": "gw-cad-posted-1",
+      "synthetic": true,
+      "packageName": "com.google.android.apps.walletnfcrel",
+      "language": "en",
+      "title": "Google Wallet",
+      "text": "You spent CA$28.40 at Tim Hortons •••• 9034",
+      "timestampMs": 1765161200000,
+      "expected": {
+        "shouldCapture": true,
+        "amountMinor": 2840,
+        "currency": "CAD",
+        "merchant": "Tim Hortons",
+        "cardLast4": "9034",
+        "status": "POSTED"
+      }
+    },
+    {
+      "id": "sw-usd-posted-1",
+      "synthetic": true,
+      "packageName": "com.samsung.android.spay",
+      "language": "en",
+      "title": "Samsung Wallet",
+      "text": "Purchase of $42.99 at Whole Foods Market on Mastercard *7710",
+      "timestampMs": 1765161800000,
+      "expected": {
+        "shouldCapture": true,
+        "amountMinor": 4299,
+        "currency": "USD",
+        "merchant": "Whole Foods Market",
+        "cardLast4": "7710",
+        "status": "POSTED"
+      }
+    },
+    {
+      "id": "sw-usd-pending-1",
+      "synthetic": true,
+      "packageName": "com.samsung.android.spay",
+      "language": "en",
+      "title": "Samsung Pay",
+      "text": "Authorized $60.00 at Shell Station ending in 3309",
+      "timestampMs": 1765162400000,
+      "expected": {
+        "shouldCapture": true,
+        "amountMinor": 6000,
+        "currency": "USD",
+        "merchant": "Shell Station",
+        "cardLast4": "3309",
+        "status": "PENDING"
+      }
+    },
+    {
+      "id": "pp-usd-posted-1",
+      "synthetic": true,
+      "packageName": "com.paypal.android.p2pmobile",
+      "language": "en",
+      "title": "PayPal",
+      "text": "You paid $19.95 to Spotify USA",
+      "timestampMs": 1765163000000,
+      "expected": {
+        "shouldCapture": true,
+        "amountMinor": 1995,
+        "currency": "USD",
+        "merchant": "Spotify USA",
+        "cardLast4": null,
+        "status": "POSTED"
+      }
+    },
+    {
+      "id": "chase-usd-posted-1",
+      "synthetic": true,
+      "packageName": "com.chase.sig.android",
+      "language": "en",
+      "title": "Chase Alert",
+      "text": "You made a $8.25 transaction with Chipotle on card ending in 5541",
+      "timestampMs": 1765163600000,
+      "expected": {
+        "shouldCapture": true,
+        "amountMinor": 825,
+        "currency": "USD",
+        "merchant": "Chipotle",
+        "cardLast4": "5541",
+        "status": "POSTED"
+      }
+    },
+    {
+      "id": "bnp-fr-posted-1",
+      "synthetic": true,
+      "packageName": "net.bnpparibas.mescomptes",
+      "language": "fr",
+      "title": "BNP Paribas",
+      "text": "Paiement de 18,50 € chez Boulangerie Paul par carte *4321",
+      "timestampMs": 1765164200000,
+      "expected": {
+        "shouldCapture": true,
+        "amountMinor": 1850,
+        "currency": "EUR",
+        "merchant": "Boulangerie Paul",
+        "cardLast4": "4321",
+        "status": "POSTED"
+      }
+    },
+    {
+      "id": "rbc-fr-posted-1",
+      "synthetic": true,
+      "packageName": "com.rbc.mobile.android",
+      "language": "fr",
+      "title": "RBC Mobile",
+      "text": "Achat de 42,90 $ CAD approuvé chez Metro (carte 1234)",
+      "timestampMs": 1765164800000,
+      "expected": {
+        "shouldCapture": true,
+        "amountMinor": 4290,
+        "currency": "CAD",
+        "merchant": "Metro",
+        "cardLast4": "1234",
+        "status": "POSTED"
+      }
+    },
+    {
+      "id": "carrefour-fr-posted-2",
+      "synthetic": true,
+      "packageName": "com.google.android.apps.walletnfcrel",
+      "language": "fr",
+      "title": "Google Wallet",
+      "text": "Vous avez payé 12,00 EUR chez Carrefour City avec Visa *8802",
+      "timestampMs": 1765165400000,
+      "expected": {
+        "shouldCapture": true,
+        "amountMinor": 1200,
+        "currency": "EUR",
+        "merchant": "Carrefour City",
+        "cardLast4": "8802",
+        "status": "POSTED"
+      }
+    },
+    {
+      "id": "gw-gbp-posted-1",
+      "synthetic": true,
+      "packageName": "com.google.android.apps.walletnfcrel",
+      "language": "en",
+      "title": "Google Wallet",
+      "text": "Paid £6.80 at Pret A Manger using Mastercard •••• 6190",
+      "timestampMs": 1765166000000,
+      "expected": {
+        "shouldCapture": true,
+        "amountMinor": 680,
+        "currency": "GBP",
+        "merchant": "Pret A Manger",
+        "cardLast4": "6190",
+        "status": "POSTED"
+      }
+    },
+    {
+      "id": "shell-adb-test-1",
+      "synthetic": true,
+      "packageName": "com.android.shell",
+      "language": "en",
+      "title": "Google Wallet",
+      "text": "Paid $24.50 at Sweetgreen with Visa •••• 4242",
+      "timestampMs": 1765166600000,
+      "expected": {
+        "shouldCapture": true,
+        "amountMinor": 2450,
+        "currency": "USD",
+        "merchant": "Sweetgreen",
+        "cardLast4": "4242",
+        "status": "POSTED"
+      }
+    },
+    {
+      "id": "gw-refund-1",
+      "synthetic": true,
+      "packageName": "com.google.android.apps.walletnfcrel",
+      "language": "en",
+      "title": "Google Wallet",
+      "text": "Refund of $24.00 from Uniqlo (Card •••• 4821)",
+      "timestampMs": 1765167200000,
+      "expected": {
+        "shouldCapture": true,
+        "amountMinor": 2400,
+        "currency": "USD",
+        "merchant": "Uniqlo",
+        "cardLast4": "4821",
+        "status": "REFUNDED"
+      }
+    },
+    {
+      "id": "bnp-fr-refund-1",
+      "synthetic": true,
+      "packageName": "net.bnpparibas.mescomptes",
+      "language": "fr",
+      "title": "BNP Paribas",
+      "text": "Remboursement de 25,00 € reçu de SNCF Connect (carte *4321)",
+      "timestampMs": 1765167800000,
+      "expected": {
+        "shouldCapture": true,
+        "amountMinor": 2500,
+        "currency": "EUR",
+        "merchant": "SNCF Connect",
+        "cardLast4": "4321",
+        "status": "REFUNDED"
+      }
+    },
+    {
+      "id": "sw-reversed-1",
+      "synthetic": true,
+      "packageName": "com.samsung.android.spay",
+      "language": "en",
+      "title": "Samsung Wallet",
+      "text": "Transaction reversed: $19.00 at Uber Trip *7710",
+      "timestampMs": 1765168400000,
+      "expected": {
+        "shouldCapture": true,
+        "amountMinor": 1900,
+        "currency": "USD",
+        "merchant": "Uber Trip",
+        "cardLast4": "7710",
+        "status": "REVERSED"
+      }
+    },
+    {
+      "id": "neg-promo-en-1",
+      "synthetic": true,
+      "packageName": "com.google.android.apps.walletnfcrel",
+      "language": "en",
+      "title": "Google Wallet",
+      "text": "Offer: Get $5 cashback when you spend $25 at Starbucks this weekend!",
+      "timestampMs": 1765169000000,
+      "expected": {
+        "shouldCapture": false,
+        "reason": "promo"
+      }
+    },
+    {
+      "id": "neg-promo-fr-1",
+      "synthetic": true,
+      "packageName": "net.bnpparibas.mescomptes",
+      "language": "fr",
+      "title": "BNP Paribas",
+      "text": "Offre spéciale : gagnez 10 € de bonus en parrainant un ami",
+      "timestampMs": 1765169600000,
+      "expected": {
+        "shouldCapture": false,
+        "reason": "promo"
+      }
+    },
+    {
+      "id": "neg-otp-en-1",
+      "synthetic": true,
+      "packageName": "com.chase.sig.android",
+      "language": "en",
+      "title": "Chase Security",
+      "text": "Your one-time verification code is 482910 for your $45.00 purchase. Do not share.",
+      "timestampMs": 1765170200000,
+      "expected": {
+        "shouldCapture": false,
+        "reason": "otp"
+      }
+    },
+    {
+      "id": "neg-otp-fr-1",
+      "synthetic": true,
+      "packageName": "net.bnpparibas.mescomptes",
+      "language": "fr",
+      "title": "BNP Paribas",
+      "text": "Votre code de sécurité 3D Secure pour payer 45,00 € est 991204",
+      "timestampMs": 1765170800000,
+      "expected": {
+        "shouldCapture": false,
+        "reason": "otp"
+      }
+    },
+    {
+      "id": "neg-declined-en-1",
+      "synthetic": true,
+      "packageName": "com.samsung.android.spay",
+      "language": "en",
+      "title": "Samsung Wallet",
+      "text": "Payment declined: $89.00 at Best Buy due to insufficient funds",
+      "timestampMs": 1765171400000,
+      "expected": {
+        "shouldCapture": false,
+        "reason": "declined"
+      }
+    },
+    {
+      "id": "neg-declined-fr-1",
+      "synthetic": true,
+      "packageName": "net.bnpparibas.mescomptes",
+      "language": "fr",
+      "title": "BNP Paribas",
+      "text": "Paiement refusé de 34,50 € chez Amazon FR",
+      "timestampMs": 1765172000000,
+      "expected": {
+        "shouldCapture": false,
+        "reason": "declined"
+      }
+    },
+    {
+      "id": "neg-statement-1",
+      "synthetic": true,
+      "packageName": "com.chase.sig.android",
+      "language": "en",
+      "title": "Chase",
+      "text": "Your monthly statement for card 5541 is now available to view.",
+      "timestampMs": 1765172600000,
+      "expected": {
+        "shouldCapture": false,
+        "reason": "non-payment"
+      }
+    },
+    {
+      "id": "neg-loyalty-1",
+      "synthetic": true,
+      "packageName": "com.google.android.apps.walletnfcrel",
+      "language": "en",
+      "title": "Google Wallet",
+      "text": "Save your Aeroplan loyalty card to Google Wallet for faster checkout.",
+      "timestampMs": 1765173200000,
+      "expected": {
+        "shouldCapture": false,
+        "reason": "non-payment"
+      }
+    },
+    {
+      "id": "neg-unallowlisted-1",
+      "synthetic": true,
+      "packageName": "com.whatsapp",
+      "language": "en",
+      "title": "Alex",
+      "text": "Paid $25.00 at Taco Bell just now lol",
+      "timestampMs": 1765173800000,
+      "expected": {
+        "shouldCapture": false,
+        "reason": "not-allowlisted"
+      }
+    }
+  ]
+}

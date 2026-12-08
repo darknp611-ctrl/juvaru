@@ -1,0 +1,133 @@
+# proto-message: google.testing.platform.proto.api.core.TestSuiteResult
+# 2026-12-08T15:07:15.632517Z:
+test_suite_meta_data {
+  scheduled_test_case_count: 2
+  device {
+    id: "emulator-5554"
+    friendly_name: "primary"
+  }
+}
+test_status: PASSED
+test_result {
+  test_case {
+    test_class: "CaptureInstrumentationTest"
+    test_package: "com.juvaru.capture"
+    test_method: "storeDedupsPendingToPostedAndDiscardsRawText"
+    start_time {
+      seconds: 1796742432
+      nanos: 788000000
+    }
+    end_time {
+      seconds: 1796742433
+      nanos: 47000000
+    }
+    device {
+      id: "emulator-5554"
+      friendly_name: "primary"
+    }
+  }
+  test_status: PASSED
+  output_artifact {
+    label {
+      label: "logcat"
+      namespace: "android"
+    }
+    source_path {
+      path: "C:\\Users\\dppar\\Downloads\\Project Juvaru\\apps\\mobile\\modules\\juvaru-capture\\android\\build\\outputs\\androidTest-results\\connected\\debug\\juvaru_test(AVD) - 14\\logcat-com.juvaru.capture.CaptureInstrumentationTest-storeDedupsPendingToPostedAndDiscardsRawText.txt"
+    }
+  }
+  output_artifact {
+    label {
+      label: "device-info"
+      namespace: "android"
+    }
+    source_path {
+      path: "C:\\Users\\dppar\\Downloads\\Project Juvaru\\apps\\mobile\\modules\\juvaru-capture\\android\\build\\outputs\\androidTest-results\\connected\\debug\\juvaru_test(AVD) - 14\\device-info.pb"
+    }
+  }
+  output_artifact {
+    label {
+      label: "device-info.meminfo"
+      namespace: "android"
+    }
+    source_path {
+      path: "C:\\Users\\dppar\\Downloads\\Project Juvaru\\apps\\mobile\\modules\\juvaru-capture\\android\\build\\outputs\\androidTest-results\\connected\\debug\\juvaru_test(AVD) - 14\\meminfo"
+    }
+  }
+  output_artifact {
+    label {
+      label: "device-info.cpuinfo"
+      namespace: "android"
+    }
+    source_path {
+      path: "C:\\Users\\dppar\\Downloads\\Project Juvaru\\apps\\mobile\\modules\\juvaru-capture\\android\\build\\outputs\\androidTest-results\\connected\\debug\\juvaru_test(AVD) - 14\\cpuinfo"
+    }
+  }
+}
+test_result {
+  test_case {
+    test_class: "CaptureInstrumentationTest"
+    test_package: "com.juvaru.capture"
+    test_method: "quickActionReceiverUpdatesQueueHeadlessly"
+    start_time {
+      seconds: 1796742433
+      nanos: 132000000
+    }
+    end_time {
+      seconds: 1796742433
+      nanos: 142000000
+    }
+    device {
+      id: "emulator-5554"
+      friendly_name: "primary"
+    }
+  }
+  test_status: PASSED
+  output_artifact {
+    label {
+      label: "logcat"
+      namespace: "android"
+    }
+    source_path {
+      path: "C:\\Users\\dppar\\Downloads\\Project Juvaru\\apps\\mobile\\modules\\juvaru-capture\\android\\build\\outputs\\androidTest-results\\connected\\debug\\juvaru_test(AVD) - 14\\logcat-com.juvaru.capture.CaptureInstrumentationTest-quickActionReceiverUpdatesQueueHeadlessly.txt"
+    }
+  }
+  output_artifact {
+    label {
+      label: "device-info"
+      namespace: "android"
+    }
+    source_path {
+      path: "C:\\Users\\dppar\\Downloads\\Project Juvaru\\apps\\mobile\\modules\\juvaru-capture\\android\\build\\outputs\\androidTest-results\\connected\\debug\\juvaru_test(AVD) - 14\\device-info.pb"
+    }
+  }
+  output_artifact {
+    label {
+      label: "device-info.meminfo"
+      namespace: "android"
+    }
+    source_path {
+      path: "C:\\Users\\dppar\\Downloads\\Project Juvaru\\apps\\mobile\\modules\\juvaru-capture\\android\\build\\outputs\\androidTest-results\\connected\\debug\\juvaru_test(AVD) - 14\\meminfo"
+    }
+  }
+  output_artifact {
+    label {
+      label: "device-info.cpuinfo"
+      namespace: "android"
+    }
+    source_path {
+      path: "C:\\Users\\dppar\\Downloads\\Project Juvaru\\apps\\mobile\\modules\\juvaru-capture\\android\\build\\outputs\\androidTest-results\\connected\\debug\\juvaru_test(AVD) - 14\\cpuinfo"
+    }
+  }
+}
+output_artifact {
+  label {
+    label: "test-results.log"
+    namespace: "com.google.testing.platform.runtime.android.driver.AndroidInstrumentationDriver"
+  }
+  source_path {
+    path: "C:\\Users\\dppar\\Downloads\\Project Juvaru\\apps\\mobile\\modules\\juvaru-capture\\android\\build\\outputs\\androidTest-results\\connected\\debug\\juvaru_test(AVD) - 14\\testlog\\test-results.log"
+  }
+  type: TEST_DATA
+  mime_type: "text/plain"
+}

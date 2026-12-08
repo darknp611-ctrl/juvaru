@@ -61,6 +61,30 @@ try {
         $installExit = $LASTEXITCODE
         $ErrorActionPreference = 'Stop'
         if ($installExit -ne 0) { throw "adb install failed with exit code $installExit" }
+
+        # Grant NotificationListenerService access, wait for live bind, and inject a synthetic test payment
+        $ErrorActionPreference = 'Continue'
+        & $adb -s $serial shell "cmd notification allow_listener com.juvaru.app/com.juvaru.capture.JuvaruNotificationListenerService" | Out-Null
+        $bindDeadline = (Get-Date).AddSeconds(15)
+        $isLive = $false
+        while ((Get-Date) -lt $bindDeadline -and -not $isLive) {
+            $dump = (& $adb -s $serial shell "dumpsys notification --noredact" | Out-String)
+            $idx = $dump.IndexOf("Live notification listeners")
+            if ($idx -ge 0) {
+                $tail = $dump.Substring($idx, [Math]::Min(2500, $dump.Length - $idx))
+                $endIdx = $tail.IndexOf("Snoozed notification listeners")
+                $liveSection = if ($endIdx -gt 0) { $tail.Substring(0, $endIdx) } else { $tail }
+                if ($liveSection -match "JuvaruNotificationListenerService") {
+                    $isLive = $true
+                    break
+                }
+            }
+            Start-Sleep -Milliseconds 500
+        }
+        $tag = "juvaru_e2e_" + [DateTimeOffset]::UtcNow.ToUnixTimeSeconds()
+        & $adb -s $serial shell "cmd notification post -t 'Google Wallet' $tag 'Paid `$24.50 at Sweetgreen with Visa *4242'" | Out-Null
+        Start-Sleep -Seconds 2
+        $ErrorActionPreference = 'Stop'
     } else {
         Write-Output "No debug APK found; skipping APK install."
     }

@@ -93,6 +93,13 @@
 - Committed `chore: project rules and docs`, created private GitHub repo `juvaru`, and pushed `main`.
 
 ### Part 3: Project Scaffold - Step 0 (Done)
-- Created monorepo (`apps/mobile` Expo SDK 58 + `expo-dev-client`, `packages/core`, `supabase/migrations`, `supabase/tests`, `tests/fixtures/notifications`, `.github/workflows/ci.yml`, `.env.example`).
+- Created monorepo (`apps/mobile` Expo SDK 58, `packages/core`, `supabase/migrations`, `supabase/tests`, `tests/fixtures/notifications`, `.github/workflows/ci.yml`, `.env.example`).
 - Recorded RN decision in `docs/DECISIONS.md` and test layers in `docs/TEST_PLAN.md`.
-- Verified `npm run lint`, `npm run typecheck`, `npm run test` (3/3), and `npm run test:db` (PASS).
+- Verified `npm run lint`, `npm run typecheck`, `npm run test`, `npm run test:db`, and `scripts/verify-setup.ps1` (15/15 PASS).
+- Added `workflow` scope to `gh` and pushed `main` to `darknp611-ctrl/juvaru`.
+
+### Part 4: Phase 0 Capture PoC & Gate (Done)
+- Built 24-fixture notification corpus (`tests/fixtures/notifications/corpus.json`) + `@juvaru/core` parser/dedup/state machine (`24/24` = 100%, 0 false positives).
+- Built `apps/mobile/modules/juvaru-capture` Kotlin module (`NotificationListenerService`, SQLite `CaptureStore`, `JuvaruQuickActionReceiver`) + `withJuvaruCapture.js` config plugin + Pending Inbox UI.
+- Verified Kotlin unit tests, Android instrumentation tests (`3/3` across module + app), Maestro E2E (`2/2` flows via `scripts/e2e.ps1`), and wrote `docs/IOS_POC_PLAN.md`, `docs/POC_RESULTS.md`, `docs/MANUAL_TEST_CHECKLIST.md`, and `docs/GATE_REPORT.md`.
+- Tagged `phase-0-done` and pushed `main` + tag; waiting at Phase 0 gate for user approval.

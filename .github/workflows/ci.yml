@@ -75,7 +75,9 @@ jobs:
 
       - name: Prebuild Android native project
         working-directory: apps/mobile
-        run: npx expo prebuild --platform android --non-interactive
+        env:
+          CI: "1"
+        run: npx expo prebuild --platform android
 
       - name: Build Android debug APK
         working-directory: apps/mobile/android
