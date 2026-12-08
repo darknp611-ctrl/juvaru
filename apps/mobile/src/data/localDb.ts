@@ -32,10 +32,14 @@ export interface LocalBalanceLink {
   readonly createdAtMs: number;
 }
 
+export type GroupMode = 'standard' | 'household' | 'trip';
+
 export interface LocalGroup {
   readonly id: string;
   readonly name: string;
   readonly createdBy: string;
+  readonly groupMode: GroupMode;
+  readonly tripCurrency: string | null;
   readonly archivedAt: number | null;
   readonly createdAtMs: number;
 }
@@ -99,6 +103,8 @@ async function initSchema(db: SQLite.SQLiteDatabase): Promise<void> {
       id TEXT PRIMARY KEY NOT NULL,
       name TEXT NOT NULL,
       created_by TEXT NOT NULL,
+      group_mode TEXT NOT NULL DEFAULT 'standard',
+      trip_currency TEXT,
       archived_at INTEGER,
       created_at_ms INTEGER NOT NULL
     );
@@ -261,6 +267,8 @@ async function initSchema(db: SQLite.SQLiteDatabase): Promise<void> {
     `ALTER TABLE local_friends ADD COLUMN claimed_at_ms INTEGER;`,
     `ALTER TABLE local_ledger_entries ADD COLUMN base_currency TEXT;`,
     `ALTER TABLE local_ledger_entries ADD COLUMN recurring_rule_id TEXT;`,
+    `ALTER TABLE local_groups ADD COLUMN group_mode TEXT NOT NULL DEFAULT 'standard';`,
+    `ALTER TABLE local_groups ADD COLUMN trip_currency TEXT;`,
   ];
   for (const sql of safeAlters) {
     try {
@@ -432,6 +440,8 @@ export async function createLocalGroup(params: {
   createdBy: string;
   ownerDisplayName: string;
   extraMemberNames?: readonly string[];
+  groupMode?: GroupMode;
+  tripCurrency?: string | null;
 }): Promise<LocalGroup> {
   const db = await getLocalDb();
   const now = Date.now();
@@ -439,14 +449,17 @@ export async function createLocalGroup(params: {
     id: createUuidV4(),
     name: params.name.trim(),
     createdBy: params.createdBy,
+    groupMode: params.groupMode ?? 'standard',
+    tripCurrency: params.tripCurrency ? params.tripCurrency.trim().toUpperCase() : null,
     archivedAt: null,
     createdAtMs: now,
   };
 
   await db.withTransactionAsync(async () => {
     await db.runAsync(
-      `INSERT INTO local_groups (id, name, created_by, archived_at, created_at_ms) VALUES (?, ?, ?, NULL, ?)`,
-      [group.id, group.name, group.createdBy, group.createdAtMs]
+      `INSERT INTO local_groups (id, name, created_by, group_mode, trip_currency, archived_at, created_at_ms)
+       VALUES (?, ?, ?, ?, ?, NULL, ?)`,
+      [group.id, group.name, group.createdBy, group.groupMode, group.tripCurrency, group.createdAtMs]
     );
     await db.runAsync(
       `INSERT INTO local_group_members (id, group_id, user_id, display_name, role, left_at_ms, joined_at_ms)
@@ -473,6 +486,8 @@ export async function listLocalGroups(): Promise<LocalGroup[]> {
     id: string;
     name: string;
     created_by: string;
+    group_mode: GroupMode | null;
+    trip_currency: string | null;
     archived_at: number | null;
     created_at_ms: number;
   }>(`SELECT * FROM local_groups ORDER BY created_at_ms DESC`);
@@ -481,9 +496,23 @@ export async function listLocalGroups(): Promise<LocalGroup[]> {
     id: r.id,
     name: r.name,
     createdBy: r.created_by,
+    groupMode: r.group_mode ?? 'standard',
+    tripCurrency: r.trip_currency ?? null,
     archivedAt: r.archived_at,
     createdAtMs: r.created_at_ms,
   }));
+}
+
+export async function updateLocalGroupMode(
+  groupId: string,
+  groupMode: GroupMode,
+  tripCurrency: string | null = null
+): Promise<void> {
+  const db = await getLocalDb();
+  await db.runAsync(
+    `UPDATE local_groups SET group_mode = ?, trip_currency = ? WHERE id = ?`,
+    [groupMode, tripCurrency ? tripCurrency.trim().toUpperCase() : null, groupId]
+  );
 }
 
 export async function archiveLocalGroup(groupId: string): Promise<void> {
@@ -1203,6 +1232,33 @@ export async function setLocalLocale(locale: 'en' | 'fr'): Promise<void> {
     `INSERT INTO local_app_settings (key, value_json) VALUES ('app_locale', ?)
      ON CONFLICT(key) DO UPDATE SET value_json = excluded.value_json`,
     [JSON.stringify(locale)]
+  );
+}
+
+export interface DigestSettings {
+  readonly enabled: boolean;
+  readonly hour: number;
+}
+
+export async function getLocalDigestSettings(): Promise<DigestSettings> {
+  const db = await getLocalDb();
+  const rows = await db.getAllAsync<{ value_json: string }>(
+    `SELECT value_json FROM local_app_settings WHERE key = 'digest_settings'`
+  );
+  if (rows.length === 0) return { enabled: false, hour: 20 };
+  const parsed = JSON.parse(rows[0].value_json) as Partial<DigestSettings>;
+  return {
+    enabled: Boolean(parsed.enabled),
+    hour: typeof parsed.hour === 'number' && parsed.hour >= 0 && parsed.hour <= 23 ? parsed.hour : 20,
+  };
+}
+
+export async function setLocalDigestSettings(settings: DigestSettings): Promise<void> {
+  const db = await getLocalDb();
+  await db.runAsync(
+    `INSERT INTO local_app_settings (key, value_json) VALUES ('digest_settings', ?)
+     ON CONFLICT(key) DO UPDATE SET value_json = excluded.value_json`,
+    [JSON.stringify(settings)]
   );
 }
 

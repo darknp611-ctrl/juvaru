@@ -70,3 +70,8 @@
 ## 2026-12-08 — Phase 4 Task 1: Pure Core Insights, Subscriptions, Digest & CSV/PDF Reports (`@juvaru/core`)
 - Added `packages/core/src/insights.ts` (`computeCategoryBreakdown`, `computeMonthlySpendSeries`, `detectSubscriptions`, `buildDigestSummary`) and `packages/core/src/reports.ts` (`generateReimbursementCsv` + deterministic `%PDF-1.4` `generateReimbursementPdf`).
 - Added unit tests in `packages/core/src/__tests__/phase4.test.ts`; verified `npm run lint`, `npm run typecheck`, and `npm run test` (`11 files / 38 tests`) pass.
+
+## 2026-12-08 — Phase 4 Task 2: Household/Trip Group Modes & Digest Storage
+- Added `supabase/migrations/20261208000004_phase4_insights_modes.sql` (`group_mode`, `trip_currency` on `groups`, forced-RLS `user_preferences` for digest settings, updated `delete_and_anonymize_account`) and extended `supabase/tests/rls_and_ledger_test.sql`.
+- Updated `apps/mobile/src/data/localDb.ts` with `GroupMode` (`standard` | `household` | `trip`), `updateLocalGroupMode`, `getLocalDigestSettings`, and `setLocalDigestSettings`.
+- Verified `npm run lint`, `npm run typecheck`, `npm run test` (`11 files / 38 tests`), and `npm run test:db` (`DB tests PASSED`).

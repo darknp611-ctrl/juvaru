@@ -44,8 +44,11 @@ VALUES ('aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa', '11111111-1111-1111-1111-1111111
 INSERT INTO juvaru.personal_entries (id, idempotency_key, space_id, owner_user_id, amount_minor, currency, category, merchant, month_key)
 VALUES ('bbbbbbbb-bbbb-bbbb-bbbb-bbbbbbbbbbbb', 'bbbbbbbb-bbbb-bbbb-bbbb-bbbbbbbbbbb1', 'aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa', '11111111-1111-1111-1111-111111111111', 1250, 'USD', 'Coffee', 'Blue Bottle', '2026-12');
 
-INSERT INTO juvaru.groups (id, name, created_by)
-VALUES ('cccccccc-cccc-cccc-cccc-cccccccccccc', 'Alice Private Trip', '11111111-1111-1111-1111-111111111111');
+INSERT INTO juvaru.groups (id, name, created_by, group_mode, trip_currency)
+VALUES ('cccccccc-cccc-cccc-cccc-cccccccccccc', 'Alice Private Trip', '11111111-1111-1111-1111-111111111111', 'trip', 'EUR');
+
+INSERT INTO juvaru.user_preferences (owner_user_id, digest_mode, digest_hour)
+VALUES ('11111111-1111-1111-1111-111111111111', TRUE, 20);
 
 INSERT INTO juvaru.group_members (id, group_id, user_id, role)
 VALUES ('dddddddd-dddd-dddd-dddd-dddddddddddd', 'cccccccc-cccc-cccc-cccc-cccccccccccc', '11111111-1111-1111-1111-111111111111', 'owner');
@@ -144,6 +147,9 @@ BEGIN
   SELECT COUNT(*) INTO cnt FROM juvaru.balance_share_links;
   IF cnt <> 0 THEN RAISE EXCEPTION 'RLS leak: User B read User A balance_share_links'; END IF;
 
+  SELECT COUNT(*) INTO cnt FROM juvaru.user_preferences;
+  IF cnt <> 0 THEN RAISE EXCEPTION 'RLS leak: User B read User A user_preferences'; END IF;
+
   SELECT COUNT(*) INTO cnt FROM juvaru.get_readonly_balance_link('tok_alice_trip_ro');
   IF cnt <> 1 THEN RAISE EXCEPTION 'Expected read-only balance share link RPC to resolve active token'; END IF;
 END $$;
@@ -171,6 +177,9 @@ BEGIN
 
   SELECT COUNT(*) INTO rcount FROM juvaru.recurring_expenses WHERE active = TRUE;
   IF rcount <> 0 THEN RAISE EXCEPTION 'Expected recurring_expenses deactivated on account deletion'; END IF;
+
+  SELECT COUNT(*) INTO bcount FROM juvaru.user_preferences;
+  IF bcount <> 0 THEN RAISE EXCEPTION 'Expected user_preferences removed on account deletion'; END IF;
 
   SELECT COUNT(*) INTO lcount FROM juvaru.ledger_entries;
   IF lcount <> 1 THEN RAISE EXCEPTION 'Expected shared ledger history preserved on account deletion'; END IF;
