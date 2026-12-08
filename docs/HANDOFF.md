@@ -1,12 +1,12 @@
 # Handoff
-- **Phase:** Phase 1 (Task 1 done; starting Task 2: Pure TS splits, balances, settlements, and sync outbox engine).
+- **Phase:** Phase 1 (Task 1 & Task 2 done; starting Task 3: Auth, local SQLite + Keystore key, and outbox sync client).
 - **Done:**
-  - Phase 0 complete (`phase-0-done`, `9540377`; human approved Phase 0 -> start Phase 1).
-  - Task 1 (`supabase/migrations/20261208000002_phase1_foundation.sql`, `supabase/tests/rls_and_ledger_test.sql`): `npm run test:db` PASSED on local Supabase Postgres 17.
-- **In Progress:** Phase 1 Task 2 (`packages/core` split/balance/settlement/outbox engine + property-based tests).
+  - `3bcfd54` Phase 1 Task 1: DB schema, append-only ledger, audit log, RLS policies & tests (`npm run test:db` PASS).
+  - Current commit: Phase 1 Task 2: Pure TS splits, balances, simplified debts, refund reversal, and sync outbox (`lint`, `typecheck`, 16/16 Vitest tests PASS).
+- **In Progress:** Phase 1 Task 3 (`@supabase/supabase-js`, `expo-secure-store` Keystore key, `expo-sqlite` local ledger + outbox sync runner).
 - **Next 3 Tasks:**
-  1. Phase 1 Task 2: Pure TS splits (`equal`, `exact`, `percent`, `shares`, `adjustment`, `manual_itemized`), shared friend/group balance engine, simplified debts, append-only edits/deletes/settlements, sync outbox + property-based tests.
-  2. Phase 1 Task 3: Supabase Auth, local SQLite store (Keystore-backed key), and outbox sync client (`apps/mobile`).
-  3. `/checkpoint` after 3 completed tasks (then Phase 1 UI screens & Maestro flows in next chat).
-- **Exact Commands:** `npm run lint`, `npm run typecheck`, `npm run test`, `npm run test:db`, `npx supabase stop` then `powershell -NoProfile -ExecutionPolicy Bypass -File .\scripts\e2e.ps1`.
+  1. Complete Phase 1 Task 3 (Auth, Keystore-backed local SQLite schema, outbox sync client + tests), then run `/checkpoint`.
+  2. Phase 1 Task 4: Auth, Capture Onboarding, Home (Capture-first), Groups, Add Expense, Friends, Settle Up, Personal Spaces, Settings screens using `@juvaru/ui`.
+  3. Phase 1 Task 5: Full Maestro E2E flows (`smoke` + `full` tags) + `/gate`.
+- **Exact Commands:** `npm run lint`, `npm run typecheck`, `npm run test`, `npm run test:db`.
 - **Human To-Do:** None yet.

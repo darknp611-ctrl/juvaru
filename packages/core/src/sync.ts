@@ -1,0 +1,116 @@
+export type OutboxStatus = 'PENDING' | 'IN_FLIGHT' | 'SYNCED' | 'CONFLICT' | 'FAILED';
+
+export interface OutboxMutation<TPayload = unknown> {
+  readonly id: string;
+  readonly idempotencyKey: string;
+  readonly entityType: 'ledger_entry' | 'personal_entry' | 'group' | 'friend';
+  readonly entityId: string;
+  readonly expectedVersion: number;
+  readonly payload: TPayload;
+  readonly status: OutboxStatus;
+  readonly attempts: number;
+  readonly lastError?: string | null;
+  readonly createdAtMs: number;
+  readonly updatedAtMs: number;
+}
+
+export interface RemoteVersionState {
+  readonly entityId: string;
+  readonly version: number;
+  readonly idempotencyKeys: ReadonlySet<string>;
+}
+
+/**
+ * Enqueues a mutation idempotently: duplicate idempotencyKey never creates a second item.
+ */
+export function enqueueOutbox<TPayload>(
+  queue: readonly OutboxMutation<TPayload>[],
+  mutation: OutboxMutation<TPayload>
+): OutboxMutation<TPayload>[] {
+  if (queue.some((item) => item.idempotencyKey === mutation.idempotencyKey)) {
+    return [...queue];
+  }
+  return [...queue, mutation];
+}
+
+export interface SyncTransportResult {
+  readonly status: 'APPLIED' | 'DUPLICATE_IDEMPOTENCY' | 'CONFLICT' | 'TRANSIENT_ERROR';
+  readonly serverVersion?: number;
+  readonly errorMessage?: string;
+}
+
+export function reconcileOutboxItem<TPayload>(
+  item: OutboxMutation<TPayload>,
+  transportResult: SyncTransportResult,
+  nowMs: number
+): OutboxMutation<TPayload> {
+  switch (transportResult.status) {
+    case 'APPLIED':
+    case 'DUPLICATE_IDEMPOTENCY':
+      return {
+        ...item,
+        status: 'SYNCED',
+        lastError: null,
+        updatedAtMs: nowMs,
+      };
+    case 'CONFLICT':
+      return {
+        ...item,
+        status: 'CONFLICT',
+        lastError: transportResult.errorMessage ?? `Version conflict (server=${transportResult.serverVersion})`,
+        updatedAtMs: nowMs,
+      };
+    case 'TRANSIENT_ERROR':
+      return {
+        ...item,
+        status: 'PENDING',
+        attempts: item.attempts + 1,
+        lastError: transportResult.errorMessage ?? 'Network error; queued for retry',
+        updatedAtMs: nowMs,
+      };
+  }
+}
+
+/**
+ * Simulates server-side idempotency + optimistic version check across two devices.
+ */
+export function processRemoteMutation<TPayload>(
+  mutation: OutboxMutation<TPayload>,
+  remoteState: RemoteVersionState | undefined
+): { readonly nextState: RemoteVersionState; readonly result: SyncTransportResult } {
+  if (remoteState && remoteState.idempotencyKeys.has(mutation.idempotencyKey)) {
+    return {
+      nextState: remoteState,
+      result: { status: 'DUPLICATE_IDEMPOTENCY', serverVersion: remoteState.version },
+    };
+  }
+
+  const currentVersion = remoteState?.version ?? 0;
+  if (mutation.expectedVersion !== currentVersion) {
+    return {
+      nextState: remoteState ?? {
+        entityId: mutation.entityId,
+        version: 0,
+        idempotencyKeys: new Set(),
+      },
+      result: {
+        status: 'CONFLICT',
+        serverVersion: currentVersion,
+        errorMessage: `Expected v${mutation.expectedVersion}, server at v${currentVersion}`,
+      },
+    };
+  }
+
+  const nextKeys = new Set(remoteState?.idempotencyKeys ?? []);
+  nextKeys.add(mutation.idempotencyKey);
+  const nextVersion = currentVersion + 1;
+
+  return {
+    nextState: {
+      entityId: mutation.entityId,
+      version: nextVersion,
+      idempotencyKeys: nextKeys,
+    },
+    result: { status: 'APPLIED', serverVersion: nextVersion },
+  };
+}

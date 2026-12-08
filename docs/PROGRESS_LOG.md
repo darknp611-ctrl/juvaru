@@ -22,6 +22,10 @@
 - Added `supabase/migrations/20261208000002_phase1_foundation.sql` (`profiles`, `friends`, `groups`, `group_members`, append-only `ledger_entries` & `audit_log`, `personal_spaces`, `personal_entries`, `consent_records`, `delete_and_anonymize_account`, forced RLS + `REVOKE UPDATE/DELETE` + mutation trigger).
 - Added `supabase/tests/rls_and_ledger_test.sql` and verified `npm run test:db` passes on local Supabase Postgres 17.
 
+## 2026-12-08 — Phase 1 Task 2: Pure TS Splits, Balances & Sync Outbox
+- Implemented `packages/core/src/splits.ts` (all 6 split types: `equal`, `exact`, `percent`, `shares`, `adjustment`, `manual_itemized` with deterministic remainder assignment), `packages/core/src/ledger.ts` (append-only resolution, shared friend/group balances, `simplifyDebts`, `createRefundReversalEntry`), and `packages/core/src/sync.ts` (offline outbox queue, idempotent retries, version conflict detection).
+- Added property-based & unit tests (`splits.test.ts`, `sync.test.ts`); `lint`, `typecheck`, and 16/16 Vitest tests pass.
+
 ## 2026-12-08 — Post-Migration E2E Verification & Playground Android Fix
 - Stopped local Supabase (`npx supabase stop` with Docker Desktop `bin` on `PATH`), unblocking `juvaru_test` cold boot (`BLOCKER-1` resolved).
 - Fixed two `theme_smoke` failures in `apps/mobile/App.tsx`: gated Design Playground on `__DEV__ || isDebug` (so standalone `app-debug.apk` with `debuggableVariants = []` exposes it while release builds hide it) and added Android `StatusBar.currentHeight` top padding + token bottom padding to `styles.safe` so header/footer controls do not sit under system bars.
