@@ -73,5 +73,11 @@ class JuvaruCaptureModule : Module() {
       CaptureStore(context).clearAll()
       true
     }
+
+    Function("generateRandomHexKey") {
+      val bytes = ByteArray(32)
+      java.security.SecureRandom().nextBytes(bytes)
+      bytes.joinToString("") { "%02x".format(it) }
+    }
   }
 }

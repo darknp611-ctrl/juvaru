@@ -10,6 +10,7 @@ interface JuvaruCaptureNative {
   getPendingInbox(): CaptureRecord[];
   applyDecision(captureId: string, decision: UserDecision): boolean;
   clearInbox(): boolean;
+  generateRandomHexKey(): string;
 }
 
 const nativeModule = requireOptionalNativeModule<JuvaruCaptureNative>('JuvaruCapture');
@@ -41,5 +42,8 @@ export const juvaruCapture = {
   },
   clearInbox(): boolean {
     return nativeModule ? nativeModule.clearInbox() : false;
+  },
+  generateRandomHexKey(): string | null {
+    return nativeModule ? nativeModule.generateRandomHexKey() : null;
   },
 };

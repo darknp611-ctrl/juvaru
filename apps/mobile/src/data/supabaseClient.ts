@@ -1,0 +1,102 @@
+import { createClient, type Session, type SupabaseClient } from '@supabase/supabase-js';
+import * as SecureStore from 'expo-secure-store';
+import type { LedgerEntry, OutboxMutation, SyncTransportResult } from '@juvaru/core';
+
+const secureAuthStorage = {
+  async getItem(key: string): Promise<string | null> {
+    return SecureStore.getItemAsync(key);
+  },
+  async setItem(key: string, value: string): Promise<void> {
+    await SecureStore.setItemAsync(key, value);
+  },
+  async removeItem(key: string): Promise<void> {
+    await SecureStore.deleteItemAsync(key);
+  },
+};
+
+let client: SupabaseClient | null = null;
+
+export function getSupabaseConfig(): { url: string; anonKey: string } | null {
+  const url = process.env.EXPO_PUBLIC_SUPABASE_URL?.trim();
+  const anonKey = process.env.EXPO_PUBLIC_SUPABASE_ANON_KEY?.trim();
+  if (!url || !anonKey) return null;
+  return { url, anonKey };
+}
+
+export function getSupabaseClient(): SupabaseClient | null {
+  if (client) return client;
+  const cfg = getSupabaseConfig();
+  if (!cfg) return null;
+
+  client = createClient(cfg.url, cfg.anonKey, {
+    auth: {
+      storage: secureAuthStorage,
+      autoRefreshToken: true,
+      persistSession: true,
+      detectSessionInUrl: false,
+    },
+  });
+  return client;
+}
+
+export async function signInWithEmail(email: string, password: string): Promise<Session | null> {
+  const sb = getSupabaseClient();
+  if (!sb) throw new Error('Supabase URL/anon key not configured');
+  const { data, error } = await sb.auth.signInWithPassword({ email, password });
+  if (error) throw error;
+  return data.session;
+}
+
+export async function signUpWithEmail(email: string, password: string): Promise<Session | null> {
+  const sb = getSupabaseClient();
+  if (!sb) throw new Error('Supabase URL/anon key not configured');
+  const { data, error } = await sb.auth.signUp({ email, password });
+  if (error) throw error;
+  return data.session;
+}
+
+export async function signOut(): Promise<void> {
+  const sb = getSupabaseClient();
+  if (!sb) return;
+  await sb.auth.signOut();
+}
+
+export async function pushOutboxMutation(item: OutboxMutation): Promise<SyncTransportResult> {
+  const sb = getSupabaseClient();
+  if (!sb) {
+    return { status: 'TRANSIENT_ERROR', errorMessage: 'Supabase client unavailable' };
+  }
+
+  if (item.entityType === 'ledger_entry') {
+    const entry = item.payload as LedgerEntry;
+    const { error } = await sb
+      .schema('juvaru')
+      .from('ledger_entries')
+      .insert({
+        id: entry.id,
+        idempotency_key: entry.idempotencyKey,
+        entry_kind: entry.kind,
+        target_entry_id: entry.targetEntryId ?? null,
+        group_id: entry.groupId ?? null,
+        friend_link_id: entry.friendLinkId ?? null,
+        created_by: entry.createdBy,
+        amount_minor: entry.amountMinor,
+        currency: entry.currency,
+        exchange_rate_micros: entry.exchangeRateMicros,
+        split_type: entry.splitType ?? null,
+        splits_json: entry.splits,
+        description: entry.description,
+        version: entry.version,
+      });
+
+    if (!error) {
+      return { status: 'APPLIED', serverVersion: entry.version };
+    }
+    if (error.code === '23505') {
+      return { status: 'DUPLICATE_IDEMPOTENCY', serverVersion: entry.version };
+    }
+    return { status: 'TRANSIENT_ERROR', errorMessage: error.message };
+  }
+
+  return { status: 'TRANSIENT_ERROR', errorMessage: `Unsupported entityType: ${item.entityType}` };
+}

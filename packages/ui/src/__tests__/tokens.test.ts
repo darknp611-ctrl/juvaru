@@ -33,4 +33,16 @@ describe('design tokens', () => {
       ).toEqual([]);
     }
   });
+
+  it('forbids service-role keys in apps/mobile source files', () => {
+    const mobileDataDir = path.resolve(__dirname, '../../../../apps/mobile/src/data');
+    if (fs.existsSync(mobileDataDir)) {
+      for (const entry of fs.readdirSync(mobileDataDir)) {
+        if (entry.endsWith('.ts') || entry.endsWith('.tsx')) {
+          const text = fs.readFileSync(path.join(mobileDataDir, entry), 'utf8');
+          expect(text).not.toMatch(/SERVICE_ROLE|sb_secret/i);
+        }
+      }
+    }
+  });
 });

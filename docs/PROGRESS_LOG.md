@@ -30,3 +30,8 @@
 - Stopped local Supabase (`npx supabase stop` with Docker Desktop `bin` on `PATH`), unblocking `juvaru_test` cold boot (`BLOCKER-1` resolved).
 - Fixed two `theme_smoke` failures in `apps/mobile/App.tsx`: gated Design Playground on `__DEV__ || isDebug` (so standalone `app-debug.apk` with `debuggableVariants = []` exposes it while release builds hide it) and added Android `StatusBar.currentHeight` top padding + token bottom padding to `styles.safe` so header/footer controls do not sit under system bars.
 - Updated `docs/DESIGN.md`, verified `npm run lint`, `npm run typecheck`, `npm run test` (`9/9`), rebuilt `app-debug.apk`, and passed `scripts/e2e.ps1` (`3/3` Maestro flows: `capture_smoke`, `smoke_settings`, `theme_smoke`).
+
+## 2026-12-08 — Phase 1 Task 3: Keystore-Backed SQLCipher DB, Auth & Outbox Sync + Checkpoint
+- Installed `expo-sqlite`, `expo-secure-store`, and `@supabase/supabase-js` in `apps/mobile`; enabled SQLCipher and SecureStore plugins in `apps/mobile/app.json`.
+- Added `generateRandomHexKey()` (`java.security.SecureRandom`) in `JuvaruCaptureModule.kt` / `juvaruCapture.ts`, `apps/mobile/src/data/keystore.ts`, encrypted SQLCipher `localDb.ts`, `supabaseClient.ts` (auth + outbox RPC/insert client), and `apps/mobile/src/data/__tests__/offlineSync.test.ts`, plus static `service_role` guard in `packages/ui/src/__tests__/tokens.test.ts`.
+- Verified `npm run lint`, `npm run typecheck`, `npm run test` (`6 files / 18 tests`), `npm run test:db` (`DB tests PASSED`), `npx expo prebuild --platform android --clean`, and `./gradlew :juvaru-capture:testDebugUnitTest :app:assembleDebug --no-daemon` (`BUILD SUCCESSFUL`).
