@@ -1,15 +1,16 @@
 # Handoff
-- **Phase:** Phase 4 — Tasks 1–3 DONE (`/checkpoint`); Tasks 4–5 (Phase 4 UI, Maestro E2E flows, and Phase 4 `/gate`) next in fresh chat.
+- **Phase:** Phase 4 — CORE COMPLETE (`phase-4-done`; physical Wear OS pairing, macOS/Xcode iOS compilation, and physical-device beta verification pending hardware).
 - **Done:**
   - `a92c4e0` Phase 4 Task 1 (`@juvaru/core`): `insights.ts` (category breakdown, monthly spend trend series, subscription detector, daily digest batcher) and `reports.ts` (RFC-4180 CSV + PDF 1.4 employer reimbursement reports).
-  - `dd72e90` Phase 4 Task 2 (`supabase/` & `localDb.ts`): `20261208000004_phase4_insights_modes.sql` (`group_mode` household/trip + `trip_currency`, forced-RLS `user_preferences`), `rls_and_ledger_test.sql`, and SQLCipher `localDb` helpers (`test:db` PASS).
-  - Phase 4 Task 3 (current commit): Kotlin `NotificationParser.parseReceiptTotalOnly`, `JuvaruNotificationListenerService` Daily Digest Mode + `WearableExtender` quick actions (`Personal`/`Share`/`Ignore`), `JuvaruCaptureModule`/`juvaruCapture.ts` bridge, and Phase 4 `EN`/`FR` `i18n` (`lint`, `typecheck`, `38/38` Vitest, `:juvaru-capture:testDebugUnitTest` PASS).
-- **Next 2 Tasks:**
-  1. Phase 4 Task 4: Wire Phase 4 UI features into `apps/mobile` (`PersonalSpacesScreen` / new `InsightsScreen` with category bar charts, monthly trends, subscription tracker, and CSV/PDF employer reimbursement export; `GroupsScreen` Household/Trip mode picker + trip summary; `SettingsScreen` / `HomeScreen` Daily Digest Mode toggle + Wear OS status + Android total-only receipt scan via `CaptureHealthScreen`) using `@juvaru/ui` tokens & `EN`/`FR` `i18n`, plus Phase 4 Maestro flow(s) in `.maestro/`.
-  2. Phase 4 Task 5 (`/gate`): Run `npm run lint`, `npm run typecheck`, `npm run test`, `npm run test:db`, `:juvaru-capture:testDebugUnitTest :app:assembleDebug`, instrumentation tests (`3/3`), and full `scripts/e2e.ps1`; update `docs/GATE_REPORT.md`, `docs/ROADMAP.md`, `docs/HANDOFF.md`, tag `phase-4-done`, and push.
+  - `dd72e90` Phase 4 Task 2 (`supabase/` & `localDb.ts`): `20261208000004_phase4_insights_modes.sql` (`group_mode`, `trip_currency`, forced-RLS `user_preferences`), `rls_and_ledger_test.sql`, and SQLCipher `localDb` helpers (`test:db` PASS).
+  - `35b7739` Phase 4 Task 3 (Kotlin & i18n): `NotificationParser.parseReceiptTotalOnly`, `JuvaruNotificationListenerService` Daily Digest Mode + `WearableExtender` quick actions, `JuvaruCaptureModule`/`juvaruCapture.ts` bridge, and Phase 4 `EN`/`FR` `i18n`.
+  - Phase 4 Task 4 & `/gate`: `InsightsScreen.tsx`, `PersonalSpacesScreen` Insights link, `GroupsScreen` Household/Trip mode picker + `tripCurrency` summary, `SettingsScreen` & `HomeScreen` Daily Digest Mode + Wear OS status, `CaptureHealthScreen` Android native `scanReceiptTextTotalOnly`, `.maestro/phase4_insights_modes_digest.yaml`, and full Phase 4 gate (`lint`, `typecheck`, `38/38` Vitest, `test:db`, Kotlin unit + `app-debug.apk`, `3/3` Android instrumentation, `10/10` Maestro E2E flows in `11m 22s`), tagged `phase-4-done`.
+- **Next Tasks:**
+  - Human physical-device checks (`docs/MANUAL_TEST_CHECKLIST.md` for Android + Wear OS notification quick actions, and `docs/IOS_BUILD_AND_TESTFLIGHT.md` on macOS/Xcode for Swift targets).
+  - Optional "Later" roadmap items (bank feeds, email receipts, web dashboard, E2E-encrypted personal spaces, Interac e-Transfer deep links) upon user request.
 - **Exact Commands:**
   - `npm run lint; npm run typecheck; npm run test`
-  - `npm run test:db` (ensure Machine+User `PATH` includes DockerDesktop `bin`, then `npx supabase stop --no-backup` before running `scripts/e2e.ps1`)
+  - `npm run test:db` (with Docker Desktop `bin` on `PATH` and Supabase running; run `npx supabase stop --no-backup` before `scripts/e2e.ps1`)
   - `cd apps/mobile/android && .\gradlew.bat :juvaru-capture:testDebugUnitTest :app:assembleDebug --no-daemon`
   - `powershell -NoProfile -ExecutionPolicy Bypass -File ./scripts/e2e.ps1`
-- **Human To-Do:** Start a fresh chat and paste the checkpoint prompt below.
+- **Human To-Do:** Review the Phase 4 Gate Report (`docs/GATE_REPORT.md`) and advise whether to proceed with physical-device/macOS testing or any "Later" roadmap items.

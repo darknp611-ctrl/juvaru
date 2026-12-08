@@ -1,7 +1,8 @@
-import React from 'react';
+import React, { useMemo } from 'react';
 import { ScrollView, StyleSheet, Text, View } from 'react-native';
 import { Plus, RefreshCw, ShieldCheck } from 'lucide-react-native';
 import {
+  buildDigestSummary,
   computeConvertedNetBalances,
   resolveEffectiveExpenses,
   suggestForMerchant,
@@ -56,6 +57,11 @@ export function HomeScreen({
     .filter((r) => !r.isDeleted)
     .slice(-5)
     .reverse();
+
+  const digest = useMemo(
+    () => buildDigestSummary(data.captures, Date.now(), 24),
+    [data.captures]
+  );
 
   const handleDecisionPress = (item: CaptureRecord, decision: UserDecision) => {
     if (decision === 'PERSONAL') {
@@ -132,6 +138,22 @@ export function HomeScreen({
           {t(data.locale, 'confirmBeforeShareNote')}
         </Text>
       </View>
+
+      {data.digestSettings.enabled ? (
+        <Card testID="home-digest-card">
+          <Text style={[styles.merchant, { color: colors.text }]}>
+            {t(data.locale, 'digestModeTitle')}
+          </Text>
+          <Text
+            style={[styles.subtitle, { color: colors.textMuted }]}
+            testID="home-digest-summary-text"
+          >
+            {`${digest.captureCount} quiet capture(s) in last 24h${
+              digest.merchants.length > 0 ? ` • ${digest.merchants.slice(0, 3).join(', ')}` : ''
+            }`}
+          </Text>
+        </Card>
+      ) : null}
 
       <View style={styles.list} testID="pending-inbox-list">
         {data.captures.length === 0 ? (

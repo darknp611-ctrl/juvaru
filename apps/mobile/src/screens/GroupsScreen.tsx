@@ -11,6 +11,7 @@ import {
   Avatar,
   Button,
   Card,
+  Chip,
   EmptyState,
   Input,
   ListItem,
@@ -19,14 +20,25 @@ import {
   useTheme,
 } from '@juvaru/ui';
 import { ScreenHeader } from '../components/ScreenHeader';
-import { t } from '../i18n';
+import type { GroupMode } from '../data/localDb';
+import { t, type AppLocale } from '../i18n';
 import type { AppDataSnapshot, Route } from '../types/navigation';
 
 export interface GroupsScreenProps {
   data: AppDataSnapshot;
   selectedGroupId: string | null;
   onSelectGroup: (groupId: string | null) => void;
-  onCreateGroup: (name: string, extraMemberNames: string[]) => Promise<void>;
+  onCreateGroup: (
+    name: string,
+    extraMemberNames: string[],
+    groupMode: GroupMode,
+    tripCurrency: string | null
+  ) => Promise<void>;
+  onUpdateGroupMode: (
+    groupId: string,
+    groupMode: GroupMode,
+    tripCurrency: string | null
+  ) => Promise<void>;
   onAddMember: (groupId: string, displayName: string) => Promise<void>;
   onRemoveMember: (memberId: string) => Promise<void>;
   onArchiveGroup: (groupId: string) => Promise<void>;
@@ -52,11 +64,24 @@ const SAMPLE_SPLITWISE_CSV = [
   '2026-12-02,Museum Pass,Entertainment,30.00,USD,-15.00,15.00',
 ].join('\n');
 
+const GROUP_MODES: ReadonlyArray<{ readonly id: GroupMode; readonly key: 'groupModeStandard' | 'groupModeHousehold' | 'groupModeTrip' }> = [
+  { id: 'standard', key: 'groupModeStandard' },
+  { id: 'household', key: 'groupModeHousehold' },
+  { id: 'trip', key: 'groupModeTrip' },
+];
+
+function groupModeLabel(locale: AppLocale, mode: GroupMode): string {
+  if (mode === 'household') return t(locale, 'groupModeHousehold');
+  if (mode === 'trip') return t(locale, 'groupModeTrip');
+  return t(locale, 'groupModeStandard');
+}
+
 export function GroupsScreen({
   data,
   selectedGroupId,
   onSelectGroup,
   onCreateGroup,
+  onUpdateGroupMode,
   onAddMember,
   onRemoveMember,
   onArchiveGroup,
@@ -70,6 +95,9 @@ export function GroupsScreen({
   const { colors } = useTheme();
   const [groupName, setGroupName] = useState('');
   const [initialMembers, setInitialMembers] = useState('');
+  const [newGroupMode, setNewGroupMode] = useState<GroupMode>('standard');
+  const [newTripCurrency, setNewTripCurrency] = useState('USD');
+  const [detailTripCurrency, setDetailTripCurrency] = useState('');
   const [newMemberName, setNewMemberName] = useState('');
   const [csvText, setCsvText] = useState('');
   const [importStatus, setImportStatus] = useState<string | null>(null);
@@ -85,9 +113,13 @@ export function GroupsScreen({
         .split(',')
         .map((s) => s.trim())
         .filter(Boolean);
-      await onCreateGroup(groupName.trim(), extras);
+      const cleanTripCur =
+        newGroupMode === 'trip' ? newTripCurrency.trim().toUpperCase() || 'USD' : null;
+      await onCreateGroup(groupName.trim(), extras, newGroupMode, cleanTripCur);
       setGroupName('');
       setInitialMembers('');
+      setNewGroupMode('standard');
+      setNewTripCurrency('USD');
     } finally {
       setBusy(false);
     }
@@ -114,7 +146,11 @@ export function GroupsScreen({
     nameMap.set(data.currentUserId, data.currentUserName);
 
     const groupEntries = data.ledgerEntries.filter((e) => e.groupId === selectedGroup.id);
-    const balances = computeConvertedNetBalances(groupEntries, 'USD');
+    const displayCurrency =
+      selectedGroup.groupMode === 'trip' && selectedGroup.tripCurrency
+        ? selectedGroup.tripCurrency
+        : 'USD';
+    const balances = computeConvertedNetBalances(groupEntries, displayCurrency);
     const groupLinks = data.balanceLinks.filter((l) => l.groupId === selectedGroup.id);
     const groupRecurring = data.recurringRules.filter((r) => r.groupId === selectedGroup.id);
     let transfers: ReturnType<typeof simplifyDebts> = [];
@@ -126,15 +162,85 @@ export function GroupsScreen({
     const resolvedExpenses = resolveEffectiveExpenses(groupEntries)
       .filter((r) => !r.isDeleted)
       .reverse();
+    const totalGroupSpendMinor = resolvedExpenses.reduce(
+      (acc, r) => acc + r.effectiveEntry.amountMinor,
+      0
+    );
 
     return (
       <View style={styles.root} testID="group-detail-screen">
         <ScreenHeader
           title={selectedGroup.name}
-          subtitle={`${members.length} members${selectedGroup.archivedAt ? ' • Archived' : ''}`}
+          subtitle={`${members.length} members • ${groupModeLabel(data.locale, selectedGroup.groupMode)}${
+            selectedGroup.groupMode === 'trip' && selectedGroup.tripCurrency
+              ? ` (${selectedGroup.tripCurrency})`
+              : ''
+          }${selectedGroup.archivedAt ? ' • Archived' : ''}`}
           onBack={() => onSelectGroup(null)}
         />
         <ScrollView contentContainerStyle={styles.container}>
+          <Card testID="group-mode-card">
+            <Text style={[styles.sectionTitle, { color: colors.text }]}>
+              {t(data.locale, 'groupModeTitle')}
+            </Text>
+            <View style={styles.chipRow}>
+              {GROUP_MODES.map((m) => (
+                <Chip
+                  key={m.id}
+                  label={t(data.locale, m.key)}
+                  selected={selectedGroup.groupMode === m.id}
+                  testID={`group-mode-${m.id}`}
+                  onPress={() => {
+                    const nextCur =
+                      m.id === 'trip'
+                        ? detailTripCurrency.trim().toUpperCase() ||
+                          selectedGroup.tripCurrency ||
+                          'USD'
+                        : null;
+                    void onUpdateGroupMode(selectedGroup.id, m.id, nextCur);
+                  }}
+                />
+              ))}
+            </View>
+            {selectedGroup.groupMode === 'trip' ? (
+              <View style={styles.inlineForm}>
+                <Input
+                  label="Trip Currency (ISO)"
+                  value={detailTripCurrency || selectedGroup.tripCurrency || 'USD'}
+                  onChangeText={setDetailTripCurrency}
+                  placeholder="EUR"
+                  testID="group-trip-currency-input"
+                />
+                <Button
+                  label="Apply Trip Currency"
+                  variant="secondary"
+                  testID="group-trip-currency-apply-btn"
+                  onPress={() => {
+                    const clean =
+                      detailTripCurrency.trim().toUpperCase() ||
+                      selectedGroup.tripCurrency ||
+                      'USD';
+                    void onUpdateGroupMode(selectedGroup.id, 'trip', clean);
+                  }}
+                />
+                <ListItem
+                  title={`Trip Spend Summary (${displayCurrency})`}
+                  subtitle={`${resolvedExpenses.length} expense(s)`}
+                  testID="group-trip-summary"
+                  right={<Amount amountMinor={totalGroupSpendMinor} currency={displayCurrency} />}
+                />
+              </View>
+            ) : null}
+            {selectedGroup.groupMode === 'household' ? (
+              <ListItem
+                title="Household Utilities & Recurring"
+                subtitle={`${groupRecurring.filter((r) => r.active).length} active recurring • ${resolvedExpenses.length} expense(s)`}
+                testID="group-household-summary"
+                right={<Amount amountMinor={totalGroupSpendMinor} currency={displayCurrency} />}
+              />
+            ) : null}
+          </Card>
+
           <View style={styles.actionsRow}>
             <Button
               label="Add Expense"
@@ -158,27 +264,33 @@ export function GroupsScreen({
             <Text style={[styles.sectionTitle, { color: colors.text }]}>Simplified Debts</Text>
             {transfers.length === 0 ? (
               <Text style={[styles.muted, { color: colors.textMuted }]}>
-                All settled up in USD.
+                {`All settled up in ${displayCurrency}.`}
               </Text>
             ) : (
-              transfers.map((t, idx) => {
-                const fromName = nameMap.get(t.from) ?? t.from;
-                const toName = nameMap.get(t.to) ?? t.to;
+              transfers.map((tr, idx) => {
+                const fromName = nameMap.get(tr.from) ?? tr.from;
+                const toName = nameMap.get(tr.to) ?? tr.to;
                 return (
                   <ListItem
-                    key={`${t.from}-${t.to}-${idx}`}
+                    key={`${tr.from}-${tr.to}-${idx}`}
                     title={`${fromName} pays ${toName}`}
                     subtitle="Tap to record settlement"
                     testID={`group-transfer-${idx}`}
-                    right={<Amount amountMinor={t.amountMinor} currency="USD" direction="neutral" />}
+                    right={
+                      <Amount
+                        amountMinor={tr.amountMinor}
+                        currency={displayCurrency}
+                        direction="neutral"
+                      />
+                    }
                     onPress={() =>
                       onNavigate({
                         name: 'settleUp',
                         groupId: selectedGroup.id,
-                        fromId: t.from,
-                        toId: t.to,
-                        suggestedAmountMinor: t.amountMinor,
-                        currency: 'USD',
+                        fromId: tr.from,
+                        toId: tr.to,
+                        suggestedAmountMinor: tr.amountMinor,
+                        currency: displayCurrency,
                       })
                     }
                   />
@@ -203,7 +315,7 @@ export function GroupsScreen({
                     <View style={styles.memberRight}>
                       <Amount
                         amountMinor={bal}
-                        currency="USD"
+                        currency={displayCurrency}
                         direction={bal > 0 ? 'owed' : bal < 0 ? 'owe' : 'neutral'}
                         label={bal === 0 ? 'settled' : undefined}
                       />
@@ -281,7 +393,7 @@ export function GroupsScreen({
                 void onCreateBalanceLink({
                   groupId: selectedGroup.id,
                   title: selectedGroup.name,
-                  currency: 'USD',
+                  currency: displayCurrency,
                   summary,
                 });
               }}
@@ -428,6 +540,29 @@ export function GroupsScreen({
           placeholder="e.g. Sam, Maya"
           testID="group-members-input"
         />
+        <Text style={[styles.muted, { color: colors.textMuted }]}>
+          {t(data.locale, 'groupModeTitle')}
+        </Text>
+        <View style={styles.chipRow}>
+          {GROUP_MODES.map((m) => (
+            <Chip
+              key={m.id}
+              label={t(data.locale, m.key)}
+              selected={newGroupMode === m.id}
+              testID={`create-group-mode-${m.id}`}
+              onPress={() => setNewGroupMode(m.id)}
+            />
+          ))}
+        </View>
+        {newGroupMode === 'trip' ? (
+          <Input
+            label="Trip Currency (ISO)"
+            value={newTripCurrency}
+            onChangeText={setNewTripCurrency}
+            placeholder="EUR"
+            testID="create-group-trip-currency-input"
+          />
+        ) : null}
         <Button
           label="Create Group"
           disabled={busy || !groupName.trim()}
@@ -450,18 +585,21 @@ export function GroupsScreen({
           {data.groups.map((g, idx) => {
             const count = data.groupMembers.filter((m) => m.groupId === g.id).length;
             const entries = data.ledgerEntries.filter((e) => e.groupId === g.id);
-            const myBal = computeConvertedNetBalances(entries, 'USD')[data.currentUserId] ?? 0;
+            const cur = g.groupMode === 'trip' && g.tripCurrency ? g.tripCurrency : 'USD';
+            const myBal = computeConvertedNetBalances(entries, cur)[data.currentUserId] ?? 0;
             return (
               <ListItem
                 key={g.id}
                 title={g.name}
-                subtitle={`${count} members${g.archivedAt ? ' • Archived' : ''}`}
+                subtitle={`${count} members • ${groupModeLabel(data.locale, g.groupMode)}${
+                  g.groupMode === 'trip' && g.tripCurrency ? ` (${g.tripCurrency})` : ''
+                }${g.archivedAt ? ' • Archived' : ''}`}
                 left={<Avatar name={g.name} />}
                 testID={`group-item-${idx}`}
                 right={
                   <Amount
                     amountMinor={myBal}
-                    currency="USD"
+                    currency={cur}
                     direction={myBal > 0 ? 'owed' : myBal < 0 ? 'owe' : 'neutral'}
                     label={myBal === 0 ? 'settled' : undefined}
                   />
@@ -495,6 +633,12 @@ const styles = StyleSheet.create({
   },
   muted: {
     fontSize: tokens.typography.sizes.body,
+  },
+  chipRow: {
+    flexDirection: 'row',
+    flexWrap: 'wrap',
+    gap: tokens.spacing.sm,
+    marginVertical: tokens.spacing.xs,
   },
   actionsRow: {
     flexDirection: 'row',

@@ -1,0 +1,143 @@
+appId: com.juvaru.app
+tags:
+  - full
+  - phase4
+---
+- launchApp:
+    clearState: true
+- assertVisible:
+    id: "juvaru-home-screen"
+- tapOn:
+    id: "nav-tab-personal"
+- assertVisible:
+    id: "personal-spaces-screen"
+- scrollUntilVisible:
+    element:
+      id: "personal-amount-input"
+    direction: DOWN
+- tapOn:
+    id: "personal-amount-input"
+- inputText: "15.00"
+- hideKeyboard
+- tapOn:
+    id: "personal-merchant-input"
+- inputText: "Cloud Plan"
+- hideKeyboard
+- scrollUntilVisible:
+    element:
+      id: "personal-reimbursable-toggle"
+    direction: DOWN
+- tapOn:
+    id: "personal-reimbursable-toggle"
+- scrollUntilVisible:
+    element:
+      id: "personal-add-btn"
+    direction: DOWN
+- tapOn:
+    id: "personal-add-btn"
+- scrollUntilVisible:
+    element:
+      id: "personal-open-insights-btn"
+    direction: UP
+- tapOn:
+    id: "personal-open-insights-btn"
+- assertVisible:
+    id: "insights-screen"
+- assertVisible:
+    id: "insights-category-row-0"
+- scrollUntilVisible:
+    element:
+      id: "insights-trend-chart"
+    direction: DOWN
+- assertVisible:
+    id: "insights-trend-chart"
+- scrollUntilVisible:
+    element:
+      id: "insights-subscriptions-card"
+    direction: DOWN
+- assertVisible:
+    id: "insights-subscriptions-card"
+- scrollUntilVisible:
+    element:
+      id: "insights-export-csv-btn"
+    direction: DOWN
+- tapOn:
+    id: "insights-export-csv-btn"
+- scrollUntilVisible:
+    element:
+      id: "insights-export-preview"
+    direction: DOWN
+- assertVisible: ".*Cloud Plan.*"
+- tapOn:
+    id: "insights-export-pdf-btn"
+- assertVisible: ".*%PDF-1.4.*"
+- tapOn:
+    id: "screen-back-btn"
+- assertVisible:
+    id: "personal-spaces-screen"
+- tapOn:
+    id: "nav-tab-groups"
+- assertVisible:
+    id: "groups-screen"
+- tapOn:
+    id: "group-name-input"
+- inputText: "Paris Trip"
+- hideKeyboard
+- tapOn:
+    id: "group-members-input"
+- inputText: "Sam"
+- hideKeyboard
+- tapOn:
+    id: "create-group-mode-trip"
+- tapOn:
+    id: "create-group-trip-currency-input"
+- eraseText: 5
+- inputText: "EUR"
+- hideKeyboard
+- scrollUntilVisible:
+    element:
+      id: "create-group-btn"
+    direction: DOWN
+- tapOn:
+    id: "create-group-btn"
+- scrollUntilVisible:
+    element:
+      id: "group-item-0"
+    direction: DOWN
+- tapOn:
+    id: "group-item-0"
+- assertVisible:
+    id: "group-detail-screen"
+- assertVisible:
+    id: "group-trip-summary"
+- tapOn:
+    id: "group-mode-household"
+- assertVisible:
+    id: "group-household-summary"
+- tapOn:
+    id: "screen-back-btn"
+- tapOn:
+    id: "nav-tab-settings"
+- assertVisible:
+    id: "settings-screen"
+- scrollUntilVisible:
+    element:
+      id: "settings-digest-toggle"
+    direction: DOWN
+- tapOn:
+    id: "settings-digest-toggle"
+- scrollUntilVisible:
+    element:
+      id: "settings-digest-status"
+    direction: DOWN
+- assertVisible: ".*Daily Digest ON.*"
+- tapOn:
+    id: "nav-tab-home"
+- assertVisible:
+    id: "juvaru-home-screen"
+- scrollUntilVisible:
+    element:
+      id: "home-digest-card"
+    direction: DOWN
+- assertVisible:
+    id: "home-digest-summary-text"

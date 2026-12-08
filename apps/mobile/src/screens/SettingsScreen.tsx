@@ -22,6 +22,7 @@ export interface SettingsScreenProps {
   onExportData: () => Promise<string>;
   onDeleteAccount: () => Promise<void>;
   onChangeLocale: (locale: AppLocale) => Promise<void>;
+  onToggleDigestMode: (enabled: boolean) => Promise<void>;
   onNavigate: (route: Route) => void;
 }
 
@@ -42,6 +43,7 @@ export function SettingsScreen({
   onExportData,
   onDeleteAccount,
   onChangeLocale,
+  onToggleDigestMode,
   onNavigate,
 }: SettingsScreenProps) {
   const { colors, mode, setMode } = useTheme();
@@ -137,6 +139,24 @@ export function SettingsScreen({
             />
           ) : null}
         </View>
+      </Card>
+
+      <Card testID="settings-digest-card">
+        <Text style={[styles.sectionTitle, { color: colors.text }]}>
+          {t(data.locale, 'digestModeTitle')}
+        </Text>
+        <Toggle
+          label={t(data.locale, 'digestModeToggle')}
+          description={t(data.locale, 'wearTagHint')}
+          value={data.digestSettings.enabled}
+          testID="settings-digest-toggle"
+          onValueChange={(next) => void onToggleDigestMode(next)}
+        />
+        <Text style={[styles.body, { color: colors.textMuted }]} testID="settings-digest-status">
+          {data.digestSettings.enabled
+            ? `Daily Digest ON (${String(data.digestSettings.hour).padStart(2, '0')}:00 local batch)`
+            : 'Immediate capture prompts + Wear OS quick actions active'}
+        </Text>
       </Card>
 
       <Card testID="settings-theme-card">

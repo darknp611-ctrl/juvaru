@@ -6,6 +6,7 @@ import type {
   RecurringRule,
 } from '@juvaru/core';
 import type {
+  DigestSettings,
   LocalBalanceLink,
   LocalConsentRecord,
   LocalFriend,
@@ -23,6 +24,7 @@ export type Route =
   | { name: 'auth' }
   | { name: 'captureOnboarding' }
   | { name: 'captureHealth' }
+  | { name: 'insights' }
   | { name: 'playground' }
   | {
       name: 'addExpense';
@@ -69,4 +71,5 @@ export interface AppDataSnapshot {
   readonly recurringRules: readonly RecurringRule[];
   readonly merchantRules: readonly MerchantRule[];
   readonly balanceLinks: readonly LocalBalanceLink[];
+  readonly digestSettings: DigestSettings;
 }

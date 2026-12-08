@@ -31,6 +31,7 @@ import {
   deleteAndAnonymizeLocalData,
   exportAllLocalData,
   getLocalAllowlist,
+  getLocalDigestSettings,
   getLocalLocale,
   getOrCreateDefaultPersonalSpace,
   learnLocalMerchantRule,
@@ -52,8 +53,10 @@ import {
   revokeLocalBalanceLink,
   runDueRecurringRules,
   setLocalAllowlist,
+  setLocalDigestSettings,
   setLocalLocale,
   toggleLocalRecurringRule,
+  updateLocalGroupMode,
   updateLocalSupplementalCaptureDecision,
   updatePersonalReimbursementStatus,
   upsertLocalBudget,
@@ -75,6 +78,7 @@ import { ExpenseDetailScreen } from './src/screens/ExpenseDetailScreen';
 import { FriendsScreen } from './src/screens/FriendsScreen';
 import { GroupsScreen } from './src/screens/GroupsScreen';
 import { HomeScreen } from './src/screens/HomeScreen';
+import { InsightsScreen } from './src/screens/InsightsScreen';
 import { PersonalSpacesScreen } from './src/screens/PersonalSpacesScreen';
 import { SettingsScreen } from './src/screens/SettingsScreen';
 import { SettleUpScreen } from './src/screens/SettleUpScreen';
@@ -108,6 +112,7 @@ const INITIAL_SNAPSHOT: AppDataSnapshot = {
   recurringRules: [],
   merchantRules: [],
   balanceLinks: [],
+  digestSettings: { enabled: false, hour: 20 },
 };
 
 function JuvaruAppShell() {
@@ -142,6 +147,7 @@ function JuvaruAppShell() {
       merchantRules,
       balanceLinks,
       supplementalCaptures,
+      digestSettings,
     ] = await Promise.all([
       listLocalGroups(),
       listLocalGroupMembers(),
@@ -158,7 +164,12 @@ function JuvaruAppShell() {
       listLocalMerchantRules(),
       listLocalBalanceLinks(),
       listLocalSupplementalCaptures(),
+      getLocalDigestSettings(),
     ]);
+
+    if (juvaruCapture.isAvailable()) {
+      juvaruCapture.setDigestModeEnabled(digestSettings.enabled);
+    }
 
     const nativeCaptures = juvaruCapture.getPendingInbox();
     const seenIds = new Set(nativeCaptures.map((c) => c.id));
@@ -191,6 +202,7 @@ function JuvaruAppShell() {
       recurringRules,
       merchantRules,
       balanceLinks,
+      digestSettings,
     });
   }, []);
 
@@ -408,10 +420,14 @@ function JuvaruAppShell() {
             await upsertLocalSupplementalCapture(parsed);
             await refreshAll();
           }}
+          onRefreshCaptures={refreshAll}
           onOpenSystemSettings={() => juvaruCapture.openNotificationAccessSettings()}
           onBack={goBack}
         />
       );
+    }
+    if (currentRoute.name === 'insights') {
+      return <InsightsScreen data={data} onBack={goBack} />;
     }
     if (currentRoute.name === 'addExpense') {
       return (
@@ -479,13 +495,19 @@ function JuvaruAppShell() {
             data={data}
             selectedGroupId={selectedGroupId}
             onSelectGroup={setSelectedGroupId}
-            onCreateGroup={async (name, extraMemberNames) => {
+            onCreateGroup={async (name, extraMemberNames, groupMode, tripCurrency) => {
               await createLocalGroup({
                 name,
                 createdBy: data.currentUserId,
                 ownerDisplayName: data.currentUserName,
                 extraMemberNames,
+                groupMode,
+                tripCurrency,
               });
+              await refreshAll();
+            }}
+            onUpdateGroupMode={async (groupId, groupMode, tripCurrency) => {
+              await updateLocalGroupMode(groupId, groupMode, tripCurrency);
               await refreshAll();
             }}
             onAddMember={async (groupId, displayName) => {
@@ -581,6 +603,7 @@ function JuvaruAppShell() {
               });
               await refreshAll();
             }}
+            onOpenInsights={() => navigate({ name: 'insights' })}
           />
         );
       case 'settings':
@@ -600,6 +623,11 @@ function JuvaruAppShell() {
             onDeleteAccount={handleDeleteAccount}
             onChangeLocale={async (loc) => {
               await setLocalLocale(loc);
+              await refreshAll();
+            }}
+            onToggleDigestMode={async (enabled) => {
+              await setLocalDigestSettings({ enabled, hour: data.digestSettings.hour });
+              juvaruCapture.setDigestModeEnabled(enabled);
               await refreshAll();
             }}
             onNavigate={navigate}

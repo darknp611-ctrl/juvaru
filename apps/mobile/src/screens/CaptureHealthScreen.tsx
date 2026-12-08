@@ -9,12 +9,14 @@ import {
 import { Button, Card, Chip, Input, ListItem, tokens, useTheme } from '@juvaru/ui';
 import { ScreenHeader } from '../components/ScreenHeader';
 import { t } from '../i18n';
+import { juvaruCapture } from '../native/juvaruCapture';
 import type { AppDataSnapshot } from '../types/navigation';
 import { formatMinorPlain } from '../utils/formatting';
 
 export interface CaptureHealthScreenProps {
   data: AppDataSnapshot;
   onQueueParsedCapture: (parsed: ParsedCapture) => Promise<void>;
+  onRefreshCaptures?: () => Promise<void>;
   onOpenSystemSettings: () => void;
   onBack: () => void;
 }
@@ -33,6 +35,7 @@ const SAMPLE_RECEIPT_TEXT = [
 export function CaptureHealthScreen({
   data,
   onQueueParsedCapture,
+  onRefreshCaptures,
   onOpenSystemSettings,
   onBack,
 }: CaptureHealthScreenProps) {
@@ -59,24 +62,45 @@ export function CaptureHealthScreen({
   const handleExtractTotalOnly = async () => {
     setScanError(null);
     setScanStatus(null);
-    const parsed = parseTotalOnlyReceiptText(receiptText, {
-      sourcePackage: 'receipt_total_scan',
-      timestampMs: Date.now(),
-    });
+    const raw = receiptText;
     // Raw receipt text is cleared immediately after parsing and never persisted.
     setReceiptText('');
 
-    if (!parsed.ok) {
-      setScanError(
-        parsed.reason === 'empty_text'
-          ? 'Paste or load receipt text first.'
-          : 'No positive receipt total found.'
-      );
+    if (!raw.trim()) {
+      setScanError('Paste or load receipt text first.');
       return;
     }
 
     setBusy(true);
     try {
+      if (Platform.OS === 'android' && juvaruCapture.isAvailable()) {
+        const nativeRes = juvaruCapture.scanReceiptTextTotalOnly(raw);
+        if (nativeRes.ok && nativeRes.amountMinor && nativeRes.currency && nativeRes.merchant) {
+          if (onRefreshCaptures) {
+            await onRefreshCaptures();
+          }
+          setScanStatus(
+            `${nativeRes.merchant} • ${nativeRes.currency} ${formatMinorPlain(
+              nativeRes.amountMinor
+            )} — ${t(data.locale, 'receiptScanSuccess')}`
+          );
+          return;
+        }
+      }
+
+      const parsed = parseTotalOnlyReceiptText(raw, {
+        sourcePackage: 'receipt_total_scan',
+        timestampMs: Date.now(),
+      });
+      if (!parsed.ok) {
+        setScanError(
+          parsed.reason === 'empty_text'
+            ? 'Paste or load receipt text first.'
+            : 'No positive receipt total found.'
+        );
+        return;
+      }
+
       await onQueueParsedCapture(parsed.capture);
       setScanStatus(
         `${parsed.capture.merchant} • ${parsed.capture.currency} ${formatMinorPlain(

@@ -56,5 +56,9 @@ tags:
     direction: DOWN
 - tapOn:
     id: "settings-export-btn"
+- scrollUntilVisible:
+    element:
+      id: "settings-export-preview"
+    direction: DOWN
 - assertVisible:
     id: "settings-export-preview"

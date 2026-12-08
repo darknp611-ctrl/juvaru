@@ -39,6 +39,7 @@ export interface PersonalSpacesScreenProps {
   ) => Promise<void>;
   onSaveBudget: (budget: Omit<BudgetRule, 'id'> & { id?: string }) => Promise<void>;
   onLearnMerchantRule: (merchant: string, category: string) => Promise<void>;
+  onOpenInsights: () => void;
 }
 
 const CATEGORIES = ['General', 'Food', 'Transport', 'Utilities', 'Work'] as const;
@@ -51,6 +52,7 @@ export function PersonalSpacesScreen({
   onUpdateReimbursement,
   onSaveBudget,
   onLearnMerchantRule,
+  onOpenInsights,
 }: PersonalSpacesScreenProps) {
   const { colors } = useTheme();
   const [selectedSpaceId, setSelectedSpaceId] = useState<string | null>(
@@ -270,6 +272,13 @@ export function PersonalSpacesScreen({
               testID="personal-combined-total-amount"
             />
           }
+        />
+        <View style={styles.spacer} />
+        <Button
+          label={t(data.locale, 'openInsightsBtn')}
+          variant="secondary"
+          testID="personal-open-insights-btn"
+          onPress={onOpenInsights}
         />
       </Card>
 
