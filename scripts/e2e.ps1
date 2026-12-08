@@ -41,6 +41,7 @@ try {
 
     $apk = $null
     $apkSearchPaths = @(
+        (Join-Path $repoRoot "apps\mobile\android\app\build\outputs\apk\debug"),
         (Join-Path $repoRoot "android\app\build\outputs\apk\debug"),
         (Join-Path $repoRoot "build")
     )

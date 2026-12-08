@@ -91,3 +91,8 @@
 ### Part 2: Project Rules, Docs & Private GitHub Repo (Done)
 - Created `AGENTS.md`, `.agents/workflows/{checkpoint,resume,gate}.md`, `docs/{SPEC,ROADMAP,HANDOFF,PROGRESS_LOG,DECISIONS,TEST_PLAN,MANUAL_TEST_CHECKLIST}.md`.
 - Committed `chore: project rules and docs`, created private GitHub repo `juvaru`, and pushed `main`.
+
+### Part 3: Project Scaffold - Step 0 (Done)
+- Created monorepo (`apps/mobile` Expo SDK 58 + `expo-dev-client`, `packages/core`, `supabase/migrations`, `supabase/tests`, `tests/fixtures/notifications`, `.github/workflows/ci.yml`, `.env.example`).
+- Recorded RN decision in `docs/DECISIONS.md` and test layers in `docs/TEST_PLAN.md`.
+- Verified `npm run lint`, `npm run typecheck`, `npm run test` (3/3), and `npm run test:db` (PASS).
