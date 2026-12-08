@@ -9,3 +9,5 @@ export * from './recurring';
 export * from './importSplitwise';
 export * from './signedConfig';
 export * from './iosCapture';
+export * from './insights';
+export * from './reports';
