@@ -27,6 +27,11 @@ interface JuvaruCaptureNative {
   scanTotalOnlyReceipt?(
     imageUri: string
   ): Promise<{ ok: boolean; id?: string; amountMinor?: number; currency?: string; merchant?: string; reason?: string }>;
+  isDigestModeEnabled?(): boolean;
+  setDigestModeEnabled?(enabled: boolean): boolean;
+  scanReceiptTextTotalOnly?(
+    rawText: string
+  ): { ok: boolean; id?: string; amountMinor?: number; currency?: string; merchant?: string; reason?: string };
 }
 
 const nativeModule = requireOptionalNativeModule<JuvaruCaptureNative>('JuvaruCapture');
@@ -93,5 +98,17 @@ export const juvaruCapture = {
       return { ok: false, reason: 'vision_native_unavailable' };
     }
     return nativeModule.scanTotalOnlyReceipt(imageUri);
+  },
+  isDigestModeEnabled(): boolean {
+    return nativeModule?.isDigestModeEnabled ? nativeModule.isDigestModeEnabled() : false;
+  },
+  setDigestModeEnabled(enabled: boolean): boolean {
+    return nativeModule?.setDigestModeEnabled ? nativeModule.setDigestModeEnabled(enabled) : false;
+  },
+  scanReceiptTextTotalOnly(rawText: string) {
+    if (!nativeModule?.scanReceiptTextTotalOnly) {
+      return { ok: false, reason: 'native_receipt_unavailable' };
+    }
+    return nativeModule.scanReceiptTextTotalOnly(rawText);
   },
 };

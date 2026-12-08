@@ -139,4 +139,33 @@ class NotificationParserTest {
       )
     )
   }
+
+  @Test
+  fun parsesAndroidTotalOnlyReceiptAndIgnoresSubtotal() {
+    val receiptEn = """
+      Bistro Central
+      Subtotal $22.00
+      Tax $2.20
+      TOTAL $24.20
+    """.trimIndent()
+    val resEn = NotificationParser.parseReceiptTotalOnly(receiptEn, 1765200000000L)
+    assertTrue(resEn is ParseResult.Captured)
+    val cEn = (resEn as ParseResult.Captured).capture
+    assertEquals(2420L, cEn.amountMinor)
+    assertEquals("USD", cEn.currency)
+    assertEquals("Bistro Central", cEn.merchant)
+
+    val receiptFr = """
+      Pharmacie Saint-Michel
+      Sous-total 14,00 €
+      TVA 2,80 €
+      Montant TTC 16,80 €
+    """.trimIndent()
+    val resFr = NotificationParser.parseReceiptTotalOnly(receiptFr, 1765200100000L)
+    assertTrue(resFr is ParseResult.Captured)
+    val cFr = (resFr as ParseResult.Captured).capture
+    assertEquals(1680L, cFr.amountMinor)
+    assertEquals("EUR", cFr.currency)
+    assertEquals("Pharmacie Saint-Michel", cFr.merchant)
+  }
 }

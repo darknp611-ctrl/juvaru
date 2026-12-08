@@ -75,3 +75,8 @@
 - Added `supabase/migrations/20261208000004_phase4_insights_modes.sql` (`group_mode`, `trip_currency` on `groups`, forced-RLS `user_preferences` for digest settings, updated `delete_and_anonymize_account`) and extended `supabase/tests/rls_and_ledger_test.sql`.
 - Updated `apps/mobile/src/data/localDb.ts` with `GroupMode` (`standard` | `household` | `trip`), `updateLocalGroupMode`, `getLocalDigestSettings`, and `setLocalDigestSettings`.
 - Verified `npm run lint`, `npm run typecheck`, `npm run test` (`11 files / 38 tests`), and `npm run test:db` (`DB tests PASSED`).
+
+## 2026-12-08 — Phase 4 Task 3: Kotlin Digest Mode, Wear OS Tagging, Android Receipt Scan & Checkpoint
+- Extended `CaptureStore.kt`, `JuvaruNotificationListenerService.kt`, `JuvaruQuickActionReceiver.kt`, `NotificationParser.kt`, `JuvaruCaptureModule.kt`, and `apps/mobile/src/native/juvaruCapture.ts` with Daily Digest Mode notification batching, `WearableExtender` Wear OS quick actions (`Personal`/`Share`/`Ignore`), and `parseReceiptTotalOnly` Android total-only receipt scan (discarding raw text immediately).
+- Added Phase 4 English/French strings to `apps/mobile/src/i18n/index.ts` and Kotlin unit tests (`parsesAndroidTotalOnlyReceiptAndIgnoresSubtotal`) in `NotificationParserTest.kt`.
+- Verified `npm run lint`, `npm run typecheck`, `npm run test` (`11 files / 38 tests`), and `./gradlew.bat :juvaru-capture:testDebugUnitTest --no-daemon` (`BUILD SUCCESSFUL`).

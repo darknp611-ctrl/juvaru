@@ -46,12 +46,47 @@ class JuvaruNotificationListenerService : NotificationListenerService() {
     // Raw title/text are never persisted or logged; dropped once parsing completes.
     if (result is ParseResult.Captured) {
       val record = store.ingest(result.capture)
-      postQuickActionPrompt(applicationContext, record)
+      if (store.isDigestModeEnabled()) {
+        postDailyDigestSummary(applicationContext, store.countUnreviewed())
+      } else {
+        postQuickActionPrompt(applicationContext, record)
+      }
     }
   }
 
   companion object {
     const val CHANNEL_ID = "juvaru_captures"
+    const val DIGEST_NOTIF_ID = 7077
+
+    fun postDailyDigestSummary(context: Context, unreviewedCount: Int) {
+      val manager = context.getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
+      if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+        val channel = NotificationChannel(
+          CHANNEL_ID,
+          "Payment Captures",
+          NotificationManager.IMPORTANCE_LOW
+        )
+        manager.createNotificationChannel(channel)
+      }
+      val launchIntent = context.packageManager.getLaunchIntentForPackage(context.packageName) ?: Intent()
+      val pending = PendingIntent.getActivity(
+        context,
+        DIGEST_NOTIF_ID,
+        launchIntent,
+        PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
+      )
+      val builder = NotificationCompat.Builder(context, CHANNEL_ID)
+        .setSmallIcon(android.R.drawable.ic_dialog_info)
+        .setContentTitle("Juvaru Daily Digest")
+        .setContentText("$unreviewedCount unreviewed payment(s) waiting on-device")
+        .setAutoCancel(true)
+        .setContentIntent(pending)
+      try {
+        manager.notify(DIGEST_NOTIF_ID, builder.build())
+      } catch (_: SecurityException) {
+        // Pending Inbox retains all unreviewed captures even when notifications are denied.
+      }
+    }
 
     fun postQuickActionPrompt(context: Context, record: CaptureRecord) {
       val manager = context.getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
@@ -100,6 +135,23 @@ class JuvaruNotificationListenerService : NotificationListenerService() {
         PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
       )
 
+      val ignoreIntent = Intent(context, JuvaruQuickActionReceiver::class.java).apply {
+        action = JuvaruQuickActionReceiver.ACTION_MARK_IGNORE
+        putExtra(JuvaruQuickActionReceiver.EXTRA_CAPTURE_ID, record.id)
+        putExtra(JuvaruQuickActionReceiver.EXTRA_NOTIF_ID, notifId)
+      }
+      val ignorePending = PendingIntent.getBroadcast(
+        context,
+        notifId + 4,
+        ignoreIntent,
+        PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
+      )
+
+      val wearExtender = NotificationCompat.WearableExtender()
+        .addAction(NotificationCompat.Action.Builder(0, "Personal", personalPending).build())
+        .addAction(NotificationCompat.Action.Builder(0, "Share", sharePending).build())
+        .addAction(NotificationCompat.Action.Builder(0, "Ignore", ignorePending).build())
+
       val builder = NotificationCompat.Builder(context, CHANNEL_ID)
         .setSmallIcon(android.R.drawable.ic_dialog_info)
         .setContentTitle("Juvaru captured $amountFormatted")
@@ -109,6 +161,7 @@ class JuvaruNotificationListenerService : NotificationListenerService() {
         .addAction(0, "Personal", personalPending)
         .addAction(0, "Share with last group", sharePending)
         .addAction(0, "Choose", choosePending)
+        .extend(wearExtender)
 
       try {
         manager.notify(notifId, builder.build())

@@ -14,6 +14,7 @@ class JuvaruQuickActionReceiver : BroadcastReceiver() {
     val decision = when (intent.action) {
       ACTION_MARK_PERSONAL -> UserDecision.PERSONAL
       ACTION_MARK_SHARE_LAST_GROUP -> UserDecision.SHARED
+      ACTION_MARK_IGNORE -> UserDecision.IGNORED
       else -> return
     }
 
@@ -30,6 +31,7 @@ class JuvaruQuickActionReceiver : BroadcastReceiver() {
   companion object {
     const val ACTION_MARK_PERSONAL = "com.juvaru.capture.ACTION_MARK_PERSONAL"
     const val ACTION_MARK_SHARE_LAST_GROUP = "com.juvaru.capture.ACTION_MARK_SHARE_LAST_GROUP"
+    const val ACTION_MARK_IGNORE = "com.juvaru.capture.ACTION_MARK_IGNORE"
     const val EXTRA_CAPTURE_ID = "capture_id"
     const val EXTRA_NOTIF_ID = "notif_id"
   }

@@ -4,6 +4,8 @@ import android.content.ComponentName
 import android.content.Intent
 import android.provider.Settings
 import com.juvaru.capture.core.CaptureStore
+import com.juvaru.capture.core.NotificationParser
+import com.juvaru.capture.core.ParseResult
 import com.juvaru.capture.core.SignedConfigManager
 import com.juvaru.capture.core.UserDecision
 import com.juvaru.capture.core.VerifyEnvelopeOutcome
@@ -97,6 +99,34 @@ class JuvaruCaptureModule : Module() {
         is VerifyEnvelopeOutcome.Rejected -> mapOf(
           "valid" to false,
           "reason" to outcome.reason
+        )
+      }
+    }
+
+    Function("isDigestModeEnabled") {
+      CaptureStore(context).isDigestModeEnabled()
+    }
+
+    Function("setDigestModeEnabled") { enabled: Boolean ->
+      CaptureStore(context).setDigestModeEnabled(enabled)
+    }
+
+    Function("scanReceiptTextTotalOnly") { rawText: String ->
+      val now = System.currentTimeMillis()
+      when (val res = NotificationParser.parseReceiptTotalOnly(rawText, now)) {
+        is ParseResult.Captured -> {
+          val record = CaptureStore(context).ingest(res.capture)
+          mapOf(
+            "ok" to true,
+            "id" to record.id,
+            "amountMinor" to record.amountMinor.toDouble(),
+            "currency" to record.currency,
+            "merchant" to record.merchant
+          )
+        }
+        is ParseResult.Ignored -> mapOf(
+          "ok" to false,
+          "reason" to res.reason
         )
       }
     }

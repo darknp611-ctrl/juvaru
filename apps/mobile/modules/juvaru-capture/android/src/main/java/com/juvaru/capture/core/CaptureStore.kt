@@ -54,6 +54,25 @@ class CaptureStore(context: Context) : SQLiteOpenHelper(
     return enabled
   }
 
+  fun isDigestModeEnabled(): Boolean {
+    return prefs.getBoolean(KEY_DIGEST_MODE_ENABLED, false)
+  }
+
+  fun setDigestModeEnabled(enabled: Boolean): Boolean {
+    prefs.edit().putBoolean(KEY_DIGEST_MODE_ENABLED, enabled).apply()
+    return enabled
+  }
+
+  @Synchronized
+  fun countUnreviewed(): Int {
+    readableDatabase.rawQuery(
+      "SELECT COUNT(*) FROM $TABLE_CAPTURES WHERE user_decision = 'UNREVIEWED'",
+      null
+    ).use { c ->
+      return if (c.moveToFirst()) c.getInt(0) else 0
+    }
+  }
+
   fun getEffectiveAllowlist(): Set<String> {
     val base = NotificationParser.DEFAULT_WALLET_ALLOWLIST.toMutableSet()
     if (isTestPackageAllowed()) {
@@ -223,5 +242,6 @@ class CaptureStore(context: Context) : SQLiteOpenHelper(
     const val TABLE_CAPTURES = "captures"
     private const val PREFS_NAME = "juvaru_capture_prefs"
     private const val KEY_DEBUG_ALLOW_TEST_PKG = "debug_allow_test_pkg"
+    private const val KEY_DIGEST_MODE_ENABLED = "digest_mode_enabled"
   }
 }

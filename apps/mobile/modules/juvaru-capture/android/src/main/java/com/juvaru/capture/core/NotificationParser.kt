@@ -212,4 +212,75 @@ object NotificationParser {
     }
     return "Unknown Merchant"
   }
+
+  /**
+   * Android total-only receipt scan: reads ONLY merchant header, total amount, and currency,
+   * then discards raw receipt text (never storing line items).
+   */
+  fun parseReceiptTotalOnly(
+    rawText: String,
+    timestampMs: Long,
+    sourcePackage: String = "com.juvaru.android.receipt"
+  ): ParseResult {
+    val lines = rawText.lines().map { it.trim() }.filter { it.isNotEmpty() }
+    if (lines.isEmpty()) return ParseResult.Ignored("non-payment")
+
+    val totalLineRegex = Regex(
+      """^(?!.*sub\s*-?total)(?:grand\s+total|total\s+due|amount\s+due|montant\s+ttc|total\s+ttc|\btotal\b|\bmontant\b)""",
+      RegexOption.IGNORE_CASE
+    )
+    var bestMatch: Pair<Long, String>? = null
+    for (line in lines.asReversed()) {
+      if (totalLineRegex.containsMatchIn(line)) {
+        val parsed = extractAmountAndCurrency(line)
+        if (parsed != null && parsed.first > 0L) {
+          bestMatch = parsed
+          break
+        }
+      }
+    }
+    if (bestMatch == null) {
+      var largestMinor = 0L
+      var largestCurr = "USD"
+      for (line in lines) {
+        if (Regex("""sub\s*-?total|change\s+due""", RegexOption.IGNORE_CASE).containsMatchIn(line)) {
+          continue
+        }
+        val parsed = extractAmountAndCurrency(line)
+        if (parsed != null && parsed.first > largestMinor) {
+          largestMinor = parsed.first
+          largestCurr = parsed.second
+        }
+      }
+      if (largestMinor <= 0L) return ParseResult.Ignored("non-payment")
+      bestMatch = largestMinor to largestCurr
+    }
+
+    val rawMerchant = lines.firstOrNull { line ->
+      !Regex("""^(receipt|facture|date|time|total|sub|tax|tva|\d{2}[/-]\d{2})""", RegexOption.IGNORE_CASE)
+        .containsMatchIn(line) && line.any { it.isLetter() }
+    }?.take(40) ?: "Scanned Receipt"
+
+    val (amountMinor, currency) = bestMatch
+    val fp = computeFingerprint(
+      cardLast4 = null,
+      amountMinor = amountMinor,
+      currency = currency,
+      merchant = rawMerchant,
+      timestampMs = timestampMs
+    )
+    return ParseResult.Captured(
+      ParsedCapture(
+        sourcePackage = sourcePackage,
+        amountMinor = amountMinor,
+        currency = currency,
+        merchant = rawMerchant,
+        cardLast4 = null,
+        status = CaptureStatus.POSTED,
+        confidence = 0.88,
+        fingerprint = fp,
+        timestampMs = timestampMs
+      )
+    )
+  }
 }
