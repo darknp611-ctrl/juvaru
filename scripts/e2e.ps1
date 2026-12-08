@@ -1,0 +1,82 @@
+param(
+    [string]$AvdName = "juvaru_test",
+    [string]$FlowsPath = ".maestro"
+)
+
+$ErrorActionPreference = 'Stop'
+
+function Refresh-Env {
+    $env:Path = [System.Environment]::GetEnvironmentVariable("Path", "Machine") + ";" + [System.Environment]::GetEnvironmentVariable("Path", "User")
+    if (-not $env:JAVA_HOME) {
+        $env:JAVA_HOME = [System.Environment]::GetEnvironmentVariable("JAVA_HOME", "User")
+    }
+    if (-not $env:ANDROID_HOME) {
+        $env:ANDROID_HOME = [System.Environment]::GetEnvironmentVariable("ANDROID_HOME", "User")
+    }
+}
+
+Refresh-Env
+
+$repoRoot = Split-Path -Parent $PSScriptRoot
+Push-Location $repoRoot
+try {
+    & "$PSScriptRoot\start-emulator.ps1" -AvdName $AvdName
+    if ($LASTEXITCODE -ne 0) { throw "Failed to start emulator '$AvdName'." }
+
+    $sdk = $env:ANDROID_HOME
+    if (-not $sdk) { $sdk = Join-Path $env:LOCALAPPDATA "Android\Sdk" }
+    $adb = Join-Path $sdk "platform-tools\adb.exe"
+
+    $serial = $null
+    $ErrorActionPreference = 'Continue'
+    $devLines = & $adb devices 2>&1 | Out-String
+    $ErrorActionPreference = 'Stop'
+    foreach ($line in ($devLines -split "`r?`n")) {
+        if ($line.Trim() -match '^(emulator-\d+)\s+device$') {
+            $serial = $Matches[1]
+            break
+        }
+    }
+    if (-not $serial) { throw "No running emulator found in adb devices." }
+
+    $apk = $null
+    $apkSearchPaths = @(
+        (Join-Path $repoRoot "android\app\build\outputs\apk\debug"),
+        (Join-Path $repoRoot "build")
+    )
+    foreach ($dir in $apkSearchPaths) {
+        if (Test-Path $dir) {
+            $apk = Get-ChildItem -Path $dir -Recurse -Filter "*.apk" -ErrorAction SilentlyContinue |
+                Sort-Object LastWriteTime -Descending |
+                Select-Object -First 1
+            if ($apk) { break }
+        }
+    }
+
+    if ($apk) {
+        Write-Output "Installing debug APK on ${serial}: $($apk.FullName)"
+        $ErrorActionPreference = 'Continue'
+        & $adb -s $serial install -r $apk.FullName
+        $installExit = $LASTEXITCODE
+        $ErrorActionPreference = 'Stop'
+        if ($installExit -ne 0) { throw "adb install failed with exit code $installExit" }
+    } else {
+        Write-Output "No debug APK found; skipping APK install."
+    }
+
+    $resultsDir = Join-Path $repoRoot "test-results"
+    if (-not (Test-Path $resultsDir)) {
+        New-Item -ItemType Directory -Path $resultsDir -Force | Out-Null
+    }
+
+    Write-Output "Running Maestro flows in '$FlowsPath' on $serial..."
+    $ErrorActionPreference = 'Continue'
+    & maestro --device $serial test $FlowsPath --format=JUNIT --output="$resultsDir\junit.xml" --test-output-dir="$resultsDir"
+    $maestroExit = $LASTEXITCODE
+    $ErrorActionPreference = 'Stop'
+
+    Write-Output "Saved results to $resultsDir"
+    exit $maestroExit
+} finally {
+    Pop-Location
+}
