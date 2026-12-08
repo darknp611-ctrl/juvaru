@@ -7,7 +7,14 @@ import {
   StyleSheet,
   View,
 } from 'react-native';
-import type { CaptureRecord, LedgerEntry } from '@juvaru/core';
+import {
+  DEFAULT_EXCHANGE_RATE_MICROS,
+  parseSplitwiseCsv,
+  type BudgetRule,
+  type CaptureRecord,
+  type LedgerEntry,
+  type RecurringRule,
+} from '@juvaru/core';
 import { DesignPlayground, ThemeProvider, tokens, useTheme } from '@juvaru/ui';
 import { BottomNav } from './src/components/BottomNav';
 import {
@@ -16,31 +23,45 @@ import {
   appendLocalPersonalEntry,
   archiveLocalGroup,
   claimLocalFriend,
+  createLocalBalanceLink,
   createLocalFriend,
   createLocalGroup,
   createLocalPersonalSpace,
+  createLocalRecurringRule,
   deleteAndAnonymizeLocalData,
   exportAllLocalData,
   getLocalAllowlist,
+  getLocalLocale,
   getOrCreateDefaultPersonalSpace,
+  learnLocalMerchantRule,
   listAllOutbox,
+  listLocalBalanceLinks,
+  listLocalBudgets,
   listLocalConsents,
   listLocalFriends,
   listLocalGroupMembers,
   listLocalGroups,
   listLocalLedgerEntries,
+  listLocalMerchantRules,
   listLocalPersonalEntries,
   listLocalPersonalSpaces,
+  listLocalRecurringRules,
   recordLocalConsent,
   removeLocalGroupMember,
+  revokeLocalBalanceLink,
+  runDueRecurringRules,
   setLocalAllowlist,
+  setLocalLocale,
+  toggleLocalRecurringRule,
   updatePersonalReimbursementStatus,
+  upsertLocalBudget,
   type PersonalEntryRecord,
 } from './src/data/localDb';
 import {
   deleteAndAnonymizeRemoteAccount,
   flushOutboxToSupabase,
   getCurrentSession,
+  publishRemoteBalanceLink,
 } from './src/data/supabaseClient';
 import { juvaruCapture } from './src/native/juvaruCapture';
 import { AddExpenseScreen } from './src/screens/AddExpenseScreen';
@@ -77,6 +98,11 @@ const INITIAL_SNAPSHOT: AppDataSnapshot = {
   hasNotificationAccess: false,
   isDebugBuild: false,
   testPkgAllowed: false,
+  locale: 'en',
+  budgets: [],
+  recurringRules: [],
+  merchantRules: [],
+  balanceLinks: [],
 };
 
 function JuvaruAppShell() {
@@ -93,6 +119,7 @@ function JuvaruAppShell() {
     const userId = session?.user?.id ?? LOCAL_USER_ID;
     const authEmail = session?.user?.email ?? null;
     await getOrCreateDefaultPersonalSpace(userId, 'USD');
+    await runDueRecurringRules(Date.now());
 
     const [
       groups,
@@ -104,6 +131,11 @@ function JuvaruAppShell() {
       consents,
       allowlist,
       outbox,
+      locale,
+      budgets,
+      recurringRules,
+      merchantRules,
+      balanceLinks,
     ] = await Promise.all([
       listLocalGroups(),
       listLocalGroupMembers(),
@@ -114,6 +146,11 @@ function JuvaruAppShell() {
       listLocalConsents(),
       getLocalAllowlist(),
       listAllOutbox(),
+      getLocalLocale(),
+      listLocalBudgets(),
+      listLocalRecurringRules(),
+      listLocalMerchantRules(),
+      listLocalBalanceLinks(),
     ]);
 
     setData({
@@ -134,6 +171,11 @@ function JuvaruAppShell() {
       hasNotificationAccess: juvaruCapture.isNotificationAccessEnabled(),
       isDebugBuild: juvaruCapture.isDebugBuild(),
       testPkgAllowed: juvaruCapture.isTestPackageAllowed(),
+      locale,
+      budgets,
+      recurringRules,
+      merchantRules,
+      balanceLinks,
     });
   }, []);
 
@@ -177,6 +219,11 @@ function JuvaruAppShell() {
       isMonthClosing: false,
       createdAtMs: Date.now(),
     });
+    await learnLocalMerchantRule({
+      merchant: capture.merchant,
+      category: 'Captured',
+      defaultDecision: 'PERSONAL',
+    });
     await refreshAll();
   };
 
@@ -200,7 +247,75 @@ function JuvaruAppShell() {
     if (confirmedCaptureId) {
       juvaruCapture.applyDecision(confirmedCaptureId, 'SHARED');
     }
+    if (entry.description.trim()) {
+      await learnLocalMerchantRule({
+        merchant: entry.description,
+        category: 'Shared',
+        defaultDecision: 'SHARED',
+        targetGroupId: entry.groupId ?? null,
+      });
+    }
     await refreshAll();
+  };
+
+  const handleCreateRecurringRule = async (rule: Omit<RecurringRule, 'id'>) => {
+    await createLocalRecurringRule(rule);
+    await refreshAll();
+  };
+
+  const handleImportSplitwiseCsv = async (
+    groupId: string,
+    csvText: string
+  ): Promise<{ imported: number; warnings: string[] }> => {
+    const parsed = parseSplitwiseCsv(csvText, 'USD');
+    const existingMembers = data.groupMembers.filter((m) => m.groupId === groupId);
+    const idByName = new Map<string, string>();
+    idByName.set(data.currentUserName.toLowerCase(), data.currentUserId);
+    idByName.set('you', data.currentUserId);
+    for (const m of existingMembers) {
+      idByName.set(m.displayName.trim().toLowerCase(), m.userId ?? m.id);
+    }
+
+    for (const pName of parsed.participantNames) {
+      const key = pName.trim().toLowerCase();
+      if (!idByName.has(key)) {
+        const added = await addLocalGroupMember(groupId, pName);
+        idByName.set(key, added.userId ?? added.id);
+      }
+    }
+
+    let imported = 0;
+    for (const exp of parsed.expenses) {
+      const mapId = (name: string) => idByName.get(name.trim().toLowerCase()) ?? name;
+      const createdAtMs = Date.parse(exp.dateIso) || Date.now();
+      await appendLocalLedgerEntry({
+        id: createUuidV4(),
+        idempotencyKey: `splitwise-${groupId}-${exp.rowNumber}-${exp.description}-${exp.amountMinor}`,
+        kind: 'EXPENSE',
+        groupId,
+        createdBy: data.currentUserId,
+        amountMinor: exp.amountMinor,
+        currency: exp.currency,
+        exchangeRateMicros: DEFAULT_EXCHANGE_RATE_MICROS,
+        baseCurrency: 'USD',
+        splitType: 'exact',
+        payers: exp.payers.map((p) => ({
+          participantId: mapId(p.participantId),
+          paidMinor: p.paidMinor,
+        })),
+        splits: exp.splits.map((s) => ({
+          participantId: mapId(s.participantId),
+          shareMinor: s.shareMinor,
+        })),
+        description: exp.description,
+        version: 1,
+        createdAtMs,
+      });
+      imported += 1;
+    }
+
+    await refreshAll();
+    return { imported, warnings: [...parsed.warnings] };
   };
 
   const handleAppendLedger = async (entry: LedgerEntry) => {
@@ -271,6 +386,7 @@ function JuvaruAppShell() {
           editTarget={currentRoute.editTarget}
           onQuickAddFriend={handleQuickAddFriend}
           onSaveExpense={handleSaveExpense}
+          onCreateRecurringRule={handleCreateRecurringRule}
           onBack={goBack}
         />
       );
@@ -344,6 +460,35 @@ function JuvaruAppShell() {
               await archiveLocalGroup(groupId);
               await refreshAll();
             }}
+            onCreateBalanceLink={async (params) => {
+              const created = await createLocalBalanceLink(params);
+              if (data.authEmail) {
+                await publishRemoteBalanceLink({
+                  id: created.id,
+                  shareToken: created.shareToken,
+                  ownerUserId: data.currentUserId,
+                  groupId: created.groupId,
+                  title: created.title,
+                  currency: created.currency,
+                  summary: [...params.summary],
+                }).catch(() => false);
+              }
+              await refreshAll();
+            }}
+            onRevokeBalanceLink={async (id) => {
+              await revokeLocalBalanceLink(id);
+              await refreshAll();
+            }}
+            onToggleRecurringRule={async (id, active) => {
+              await toggleLocalRecurringRule(id, active);
+              await refreshAll();
+            }}
+            onRunDueRecurring={async () => {
+              const count = await runDueRecurringRules(Date.now());
+              await refreshAll();
+              return count;
+            }}
+            onImportSplitwiseCsv={handleImportSplitwiseCsv}
             onNavigate={navigate}
           />
         );
@@ -384,6 +529,18 @@ function JuvaruAppShell() {
               await updatePersonalReimbursementStatus(entryId, status);
               await refreshAll();
             }}
+            onSaveBudget={async (budget: Omit<BudgetRule, 'id'> & { id?: string }) => {
+              await upsertLocalBudget(budget);
+              await refreshAll();
+            }}
+            onLearnMerchantRule={async (merchant, category) => {
+              await learnLocalMerchantRule({
+                merchant,
+                category,
+                defaultDecision: 'PERSONAL',
+              });
+              await refreshAll();
+            }}
           />
         );
       case 'settings':
@@ -401,6 +558,10 @@ function JuvaruAppShell() {
             onSyncNow={handleSyncNow}
             onExportData={exportAllLocalData}
             onDeleteAccount={handleDeleteAccount}
+            onChangeLocale={async (loc) => {
+              await setLocalLocale(loc);
+              await refreshAll();
+            }}
             onNavigate={navigate}
           />
         );
@@ -411,7 +572,7 @@ function JuvaruAppShell() {
     <SafeAreaView style={[styles.safe, { backgroundColor: colors.background }]}>
       <View style={styles.body}>{renderContent()}</View>
       {currentRoute.name === 'tabs' ? (
-        <BottomNav activeTab={currentRoute.tab} onSelectTab={selectTab} />
+        <BottomNav activeTab={currentRoute.tab} locale={data.locale} onSelectTab={selectTab} />
       ) : null}
       <StatusBar style={scheme === 'dark' ? 'light' : 'dark'} />
     </SafeAreaView>

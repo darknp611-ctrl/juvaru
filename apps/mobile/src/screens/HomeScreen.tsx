@@ -2,8 +2,9 @@ import React from 'react';
 import { ScrollView, StyleSheet, Text, View } from 'react-native';
 import { Plus, RefreshCw, ShieldCheck } from 'lucide-react-native';
 import {
-  computeNetBalances,
+  computeConvertedNetBalances,
   resolveEffectiveExpenses,
+  suggestForMerchant,
   type CaptureRecord,
   type UserDecision,
 } from '@juvaru/core';
@@ -19,6 +20,7 @@ import {
   useTheme,
   type ThemeMode,
 } from '@juvaru/ui';
+import { t } from '../i18n';
 import type { AppDataSnapshot, Route } from '../types/navigation';
 
 export interface HomeScreenProps {
@@ -46,7 +48,7 @@ export function HomeScreen({
   const canOpenPlayground = __DEV__ || data.isDebugBuild;
   const themeModes: ThemeMode[] = ['light', 'dark', 'system'];
 
-  const netUsd = computeNetBalances(data.ledgerEntries, 'USD')[data.currentUserId] ?? 0;
+  const netUsd = computeConvertedNetBalances(data.ledgerEntries, 'USD')[data.currentUserId] ?? 0;
   const netDirection = netUsd > 0 ? 'owed' : netUsd < 0 ? 'owe' : 'neutral';
   const netLabel = netUsd === 0 ? 'settled' : undefined;
 
@@ -123,9 +125,11 @@ export function HomeScreen({
       </View>
 
       <View style={styles.sectionHeader}>
-        <Text style={[styles.sectionTitle, { color: colors.text }]}>Pending Inbox</Text>
+        <Text style={[styles.sectionTitle, { color: colors.text }]}>
+          {t(data.locale, 'pendingInboxTitle')}
+        </Text>
         <Text style={[styles.subtitle, { color: colors.textMuted }]}>
-          On-device only until you confirm
+          {t(data.locale, 'confirmBeforeShareNote')}
         </Text>
       </View>
 
@@ -139,53 +143,64 @@ export function HomeScreen({
             />
           </Card>
         ) : (
-          data.captures.map((item, idx) => (
-            <Card key={item.id} testID={`capture-card-${idx}`}>
-              <View style={styles.cardTop}>
+          data.captures.map((item, idx) => {
+            const suggestion = suggestForMerchant(item.merchant, data.merchantRules);
+            return (
+              <Card key={item.id} testID={`capture-card-${idx}`}>
+                <View style={styles.cardTop}>
+                  <Text
+                    style={[styles.merchant, { color: colors.text }]}
+                    testID={`capture-merchant-${idx}`}
+                  >
+                    {item.merchant}
+                  </Text>
+                  <Amount
+                    amountMinor={item.amountMinor}
+                    currency={item.currency}
+                    direction="neutral"
+                    testID={`capture-amount-${idx}`}
+                  />
+                </View>
                 <Text
-                  style={[styles.merchant, { color: colors.text }]}
-                  testID={`capture-merchant-${idx}`}
+                  style={[styles.meta, { color: colors.textMuted }]}
+                  testID={`capture-decision-${idx}`}
                 >
-                  {item.merchant}
+                  Status: {item.status} | Decision: {item.decision}
                 </Text>
-                <Amount
-                  amountMinor={item.amountMinor}
-                  currency={item.currency}
-                  direction="neutral"
-                  testID={`capture-amount-${idx}`}
-                />
-              </View>
-              <Text
-                style={[styles.meta, { color: colors.textMuted }]}
-                testID={`capture-decision-${idx}`}
-              >
-                Status: {item.status} | Decision: {item.decision}
-              </Text>
-              <View style={styles.actionsRow}>
-                <Button
-                  label="Personal"
-                  variant="secondary"
-                  style={styles.actionBtn}
-                  testID={`action-personal-${idx}`}
-                  onPress={() => handleDecisionPress(item, 'PERSONAL')}
-                />
-                <Button
-                  label="Share"
-                  variant="secondary"
-                  style={styles.actionBtn}
-                  testID={`action-share-${idx}`}
-                  onPress={() => handleDecisionPress(item, 'SHARED')}
-                />
-                <Button
-                  label="Ignore"
-                  variant="ghost"
-                  style={styles.actionBtn}
-                  testID={`action-ignore-${idx}`}
-                  onPress={() => handleDecisionPress(item, 'IGNORED')}
-                />
-              </View>
-            </Card>
-          ))
+                {suggestion ? (
+                  <Text
+                    style={[styles.suggestionText, { color: colors.primary }]}
+                    testID={`capture-suggestion-${idx}`}
+                  >
+                    {`${t(data.locale, 'suggestedLabel')}: ${suggestion.suggestedDecision} • ${suggestion.suggestedCategory}`}
+                  </Text>
+                ) : null}
+                <View style={styles.actionsRow}>
+                  <Button
+                    label={t(data.locale, 'personalBtn')}
+                    variant="secondary"
+                    style={styles.actionBtn}
+                    testID={`action-personal-${idx}`}
+                    onPress={() => handleDecisionPress(item, 'PERSONAL')}
+                  />
+                  <Button
+                    label={t(data.locale, 'shareBtn')}
+                    variant="secondary"
+                    style={styles.actionBtn}
+                    testID={`action-share-${idx}`}
+                    onPress={() => handleDecisionPress(item, 'SHARED')}
+                  />
+                  <Button
+                    label={t(data.locale, 'ignoreBtn')}
+                    variant="ghost"
+                    style={styles.actionBtn}
+                    testID={`action-ignore-${idx}`}
+                    onPress={() => handleDecisionPress(item, 'IGNORED')}
+                  />
+                </View>
+              </Card>
+            );
+          })
         )}
       </View>
 
@@ -327,6 +342,11 @@ const styles = StyleSheet.create({
   meta: {
     fontSize: tokens.typography.sizes.caption,
     marginBottom: tokens.spacing.md,
+  },
+  suggestionText: {
+    fontSize: tokens.typography.sizes.caption,
+    fontWeight: tokens.typography.weights.semibold,
+    marginBottom: tokens.spacing.sm,
   },
   actionsRow: {
     flexDirection: 'row',

@@ -1,7 +1,7 @@
 import React, { useState } from 'react';
 import { ScrollView, StyleSheet, Text, View } from 'react-native';
 import { UserPlus } from 'lucide-react-native';
-import { computeNetBalances, resolveEffectiveExpenses } from '@juvaru/core';
+import { computeConvertedNetBalances, resolveEffectiveExpenses } from '@juvaru/core';
 import {
   Amount,
   Avatar,
@@ -60,7 +60,7 @@ export function FriendsScreen({
         e.splits.some((s) => s.participantId === selectedFriend.id) ||
         e.payers.some((p) => p.participantId === selectedFriend.id)
     );
-    const balances = computeNetBalances(friendEntries, 'USD');
+    const balances = computeConvertedNetBalances(friendEntries, 'USD');
     const friendBal = balances[selectedFriend.id] ?? 0;
     // If friend's balance is negative, friend owes us (so we are owed); if positive, we owe friend.
     const myPerspective = -friendBal;
@@ -223,7 +223,7 @@ export function FriendsScreen({
                 e.splits.some((s) => s.participantId === f.id) ||
                 e.payers.some((p) => p.participantId === f.id)
             );
-            const friendBal = computeNetBalances(entries, 'USD')[f.id] ?? 0;
+            const friendBal = computeConvertedNetBalances(entries, 'USD')[f.id] ?? 0;
             const myPerspective = -friendBal;
             return (
               <ListItem

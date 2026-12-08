@@ -1,19 +1,26 @@
 import React, { useMemo, useState } from 'react';
 import { ScrollView, StyleSheet, Text, View } from 'react-native';
 import {
+  computeNextDueMs,
+  convertAmountMinor,
+  DEFAULT_EXCHANGE_RATE_MICROS,
   splitAdjustment,
   splitEqual,
   splitExact,
   splitManualItemized,
   splitPercent,
   splitShares,
+  suggestForMerchant,
   type ItemizedLine,
   type LedgerEntry,
+  type RecurrenceFrequency,
+  type RecurringRule,
   type SplitShare,
   type SplitType,
 } from '@juvaru/core';
 import { Amount, Button, Card, Chip, Input, ListItem, tokens, useTheme } from '@juvaru/ui';
 import { ScreenHeader } from '../components/ScreenHeader';
+import { t, type TranslationKey } from '../i18n';
 import type { AppDataSnapshot } from '../types/navigation';
 import { createUuidV4, formatMinorPlain, parseMajorToMinor } from '../utils/formatting';
 
@@ -28,10 +35,21 @@ export interface AddExpenseScreenProps {
   editTarget?: LedgerEntry;
   onQuickAddFriend: (displayName: string) => Promise<string>;
   onSaveExpense: (entry: LedgerEntry, confirmedCaptureId?: string) => Promise<void>;
+  onCreateRecurringRule: (rule: Omit<RecurringRule, 'id'>) => Promise<void>;
   onBack: () => void;
 }
 
 const CURRENCIES = ['USD', 'CAD', 'EUR', 'GBP'] as const;
+const RECURRENCE_OPTIONS: ReadonlyArray<{
+  readonly id: 'one_time' | RecurrenceFrequency;
+  readonly labelKey: TranslationKey;
+}> = [
+  { id: 'one_time', labelKey: 'recurringOneTime' },
+  { id: 'weekly', labelKey: 'recurringWeekly' },
+  { id: 'biweekly', labelKey: 'recurringBiweekly' },
+  { id: 'monthly', labelKey: 'recurringMonthly' },
+  { id: 'yearly', labelKey: 'recurringYearly' },
+];
 const SPLIT_TYPES: ReadonlyArray<{ readonly id: SplitType; readonly label: string }> = [
   { id: 'equal', label: 'Equal' },
   { id: 'exact', label: 'Exact' },
@@ -52,6 +70,7 @@ export function AddExpenseScreen({
   editTarget,
   onQuickAddFriend,
   onSaveExpense,
+  onCreateRecurringRule,
   onBack,
 }: AddExpenseScreenProps) {
   const { colors } = useTheme();
@@ -66,6 +85,10 @@ export function AddExpenseScreen({
   const [currency, setCurrency] = useState(
     editTarget?.currency ?? prefillCurrency ?? 'USD'
   );
+  const [exchangeRateMicrosText, setExchangeRateMicrosText] = useState(
+    String(editTarget?.exchangeRateMicros ?? DEFAULT_EXCHANGE_RATE_MICROS)
+  );
+  const [recurrence, setRecurrence] = useState<'one_time' | RecurrenceFrequency>('one_time');
   const [description, setDescription] = useState(
     editTarget?.description ?? prefillDescription ?? ''
   );
@@ -284,6 +307,25 @@ export function AddExpenseScreen({
     }
   };
 
+  const parsedRateMicros = useMemo(() => {
+    if (currency === 'USD') return DEFAULT_EXCHANGE_RATE_MICROS;
+    const cleaned = exchangeRateMicrosText.trim();
+    if (!/^\d+$/.test(cleaned)) return null;
+    const val = Number.parseInt(cleaned, 10);
+    return Number.isSafeInteger(val) && val > 0 ? val : null;
+  }, [currency, exchangeRateMicrosText]);
+
+  const convertedUsdPreviewMinor = useMemo(() => {
+    const parsedTotal = parseMajorToMinor(amountText);
+    if (parsedTotal === null || parsedTotal <= 0 || parsedRateMicros === null) return null;
+    return convertAmountMinor(parsedTotal, parsedRateMicros);
+  }, [amountText, parsedRateMicros]);
+
+  const merchantSuggestion = useMemo(
+    () => suggestForMerchant(description, data.merchantRules),
+    [data.merchantRules, description]
+  );
+
   const handleSave = async () => {
     const totalMinor = parseMajorToMinor(amountText);
     if (totalMinor === null || totalMinor <= 0) {
@@ -294,6 +336,10 @@ export function AddExpenseScreen({
       setErrorMsg('Enter a description.');
       return;
     }
+    if (parsedRateMicros === null) {
+      setErrorMsg('Enter a positive integer exchange rate in micros (e.g. 1100000).');
+      return;
+    }
     if (splitComputation.error || splitComputation.shares.length === 0) {
       setErrorMsg(splitComputation.error ?? 'Check split allocations.');
       return;
@@ -302,6 +348,7 @@ export function AddExpenseScreen({
     setErrorMsg(null);
     setBusy(true);
     try {
+      const nowMs = Date.now();
       const entry: LedgerEntry = {
         id: createUuidV4(),
         idempotencyKey: createUuidV4(),
@@ -312,15 +359,33 @@ export function AddExpenseScreen({
         createdBy: data.currentUserId,
         amountMinor: totalMinor,
         currency,
-        exchangeRateMicros: 1_000_000,
+        exchangeRateMicros: parsedRateMicros,
+        baseCurrency: 'USD',
         splitType,
         payers: [{ participantId: payerId, paidMinor: totalMinor }],
         splits: splitComputation.shares,
         description: description.trim(),
         version: editTarget ? editTarget.version + 1 : 1,
-        createdAtMs: Date.now(),
+        createdAtMs: nowMs,
       };
       await onSaveExpense(entry, captureId);
+      if (!editTarget && recurrence !== 'one_time') {
+        await onCreateRecurringRule({
+          groupId: selectedGroupId,
+          friendLinkId: selectedFriendId,
+          description: description.trim(),
+          amountMinor: totalMinor,
+          currency,
+          splitType,
+          payerId,
+          participantIds: effectiveSelectedIds,
+          frequency: recurrence,
+          nextDueMs: computeNextDueMs(nowMs, recurrence),
+          active: true,
+          createdBy: data.currentUserId,
+          lastGeneratedMs: nowMs,
+        });
+      }
       onBack();
     } finally {
       setBusy(false);
@@ -358,6 +423,28 @@ export function AddExpenseScreen({
               />
             ))}
           </View>
+          {currency !== 'USD' ? (
+            <View style={styles.splitInputs} testID="multi-currency-section">
+              <Text style={[styles.label, { color: colors.textMuted }]}>
+                {t(data.locale, 'multiCurrencyTitle')}
+              </Text>
+              <Input
+                label={t(data.locale, 'exchangeRateLabel')}
+                value={exchangeRateMicrosText}
+                onChangeText={setExchangeRateMicrosText}
+                placeholder="1100000"
+                keyboardType="number-pad"
+                testID="expense-rate-micros-input"
+              />
+              {convertedUsdPreviewMinor !== null ? (
+                <ListItem
+                  title="Converted (USD)"
+                  testID="converted-amount-preview"
+                  right={<Amount amountMinor={convertedUsdPreviewMinor} currency="USD" />}
+                />
+              ) : null}
+            </View>
+          ) : null}
           <View style={styles.spacer} />
           <Input
             label="Description"
@@ -366,6 +453,20 @@ export function AddExpenseScreen({
             placeholder="Dinner, groceries, ride..."
             testID="expense-description-input"
           />
+          {merchantSuggestion ? (
+            <View style={styles.chipRow}>
+              <Chip
+                label={`${t(data.locale, 'suggestedLabel')}: ${merchantSuggestion.suggestedCategory}`}
+                selected={false}
+                testID="expense-merchant-suggestion"
+                onPress={() => {
+                  if (merchantSuggestion.suggestedGroupId) {
+                    handleSelectGroup(merchantSuggestion.suggestedGroupId);
+                  }
+                }}
+              />
+            </View>
+          ) : null}
         </Card>
 
         <Card>
@@ -586,6 +687,25 @@ export function AddExpenseScreen({
             </View>
           ) : null}
         </Card>
+
+        {!editTarget ? (
+          <Card testID="recurring-schedule-card">
+            <Text style={[styles.sectionTitle, { color: colors.text }]}>
+              {t(data.locale, 'recurringTitle')}
+            </Text>
+            <View style={styles.chipRow}>
+              {RECURRENCE_OPTIONS.map((opt) => (
+                <Chip
+                  key={opt.id}
+                  label={t(data.locale, opt.labelKey)}
+                  selected={recurrence === opt.id}
+                  testID={`recurring-freq-${opt.id}`}
+                  onPress={() => setRecurrence(opt.id)}
+                />
+              ))}
+            </View>
+          </Card>
+        ) : null}
 
         <Card testID="split-preview-card">
           <Text style={[styles.sectionTitle, { color: colors.text }]}>Split Preview</Text>

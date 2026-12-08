@@ -1,5 +1,12 @@
-import type { CaptureRecord, LedgerEntry } from '@juvaru/core';
 import type {
+  BudgetRule,
+  CaptureRecord,
+  LedgerEntry,
+  MerchantRule,
+  RecurringRule,
+} from '@juvaru/core';
+import type {
+  LocalBalanceLink,
   LocalConsentRecord,
   LocalFriend,
   LocalGroup,
@@ -7,6 +14,7 @@ import type {
   LocalPersonalSpace,
   PersonalEntryRecord,
 } from '../data/localDb';
+import type { AppLocale } from '../i18n';
 
 export type MainTab = 'home' | 'groups' | 'friends' | 'personal' | 'settings';
 
@@ -54,4 +62,9 @@ export interface AppDataSnapshot {
   readonly hasNotificationAccess: boolean;
   readonly isDebugBuild: boolean;
   readonly testPkgAllowed: boolean;
+  readonly locale: AppLocale;
+  readonly budgets: readonly BudgetRule[];
+  readonly recurringRules: readonly RecurringRule[];
+  readonly merchantRules: readonly MerchantRule[];
+  readonly balanceLinks: readonly LocalBalanceLink[];
 }

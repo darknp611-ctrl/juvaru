@@ -1,7 +1,17 @@
 import React, { useState } from 'react';
 import { ScrollView, StyleSheet, Text, View } from 'react-native';
 import { DEFAULT_WALLET_ALLOWLIST } from '@juvaru/core';
-import { Button, Card, Chip, Toggle, tokens, useTheme, type ThemeMode } from '@juvaru/ui';
+import {
+  BottomSheet,
+  Button,
+  Card,
+  Chip,
+  Toggle,
+  tokens,
+  useTheme,
+  type ThemeMode,
+} from '@juvaru/ui';
+import { t, type AppLocale } from '../i18n';
 import type { AppDataSnapshot, Route } from '../types/navigation';
 
 export interface SettingsScreenProps {
@@ -11,6 +21,7 @@ export interface SettingsScreenProps {
   onSyncNow: () => Promise<void>;
   onExportData: () => Promise<string>;
   onDeleteAccount: () => Promise<void>;
+  onChangeLocale: (locale: AppLocale) => Promise<void>;
   onNavigate: (route: Route) => void;
 }
 
@@ -30,11 +41,13 @@ export function SettingsScreen({
   onSyncNow,
   onExportData,
   onDeleteAccount,
+  onChangeLocale,
   onNavigate,
 }: SettingsScreenProps) {
   const { colors, mode, setMode } = useTheme();
   const [exportPreview, setExportPreview] = useState<string | null>(null);
   const [confirmDelete, setConfirmDelete] = useState(false);
+  const [policyVisible, setPolicyVisible] = useState(false);
   const [statusMsg, setStatusMsg] = useState<string | null>(null);
 
   const canOpenPlayground = __DEV__ || data.isDebugBuild;
@@ -56,7 +69,9 @@ export function SettingsScreen({
 
   return (
     <ScrollView contentContainerStyle={styles.container} testID="settings-screen">
-      <Text style={[styles.screenTitle, { color: colors.text }]}>Settings</Text>
+      <Text style={[styles.screenTitle, { color: colors.text }]}>
+        {t(data.locale, 'navSettings')}
+      </Text>
 
       <Card testID="settings-account-card">
         <Text style={[styles.sectionTitle, { color: colors.text }]}>Account & Sync</Text>
@@ -143,18 +158,44 @@ export function SettingsScreen({
         ) : null}
       </Card>
 
+      <Card testID="settings-language-card">
+        <Text style={[styles.sectionTitle, { color: colors.text }]}>
+          {t(data.locale, 'languageTitle')}
+        </Text>
+        <View style={styles.chipRow}>
+          <Chip
+            label="English (EN)"
+            selected={data.locale === 'en'}
+            testID="settings-lang-en"
+            onPress={() => void onChangeLocale('en')}
+          />
+          <Chip
+            label="Français (FR)"
+            selected={data.locale === 'fr'}
+            testID="settings-lang-fr"
+            onPress={() => void onChangeLocale('fr')}
+          />
+        </View>
+      </Card>
+
       <Card testID="settings-privacy-card">
         <Text style={[styles.sectionTitle, { color: colors.text }]}>Privacy & Data</Text>
         <View style={styles.btnStack}>
           <Button
-            label="Export Local Data (JSON)"
+            label={t(data.locale, 'viewPrivacyPolicyBtn')}
+            variant="secondary"
+            testID="settings-privacy-policy-btn"
+            onPress={() => setPolicyVisible(true)}
+          />
+          <Button
+            label={t(data.locale, 'exportDataBtn')}
             variant="secondary"
             testID="settings-export-btn"
             onPress={() => void handleExport()}
           />
           {!confirmDelete ? (
             <Button
-              label="Delete & Anonymize Account"
+              label={t(data.locale, 'deleteAccountBtn')}
               variant="ghost"
               testID="settings-delete-btn"
               onPress={() => setConfirmDelete(true)}
@@ -178,6 +219,17 @@ export function SettingsScreen({
           </Text>
         ) : null}
       </Card>
+
+      <BottomSheet
+        visible={policyVisible}
+        title={t(data.locale, 'privacyPolicyTitle')}
+        onClose={() => setPolicyVisible(false)}
+        testID="privacy-policy-modal"
+      >
+        <Text style={[styles.body, { color: colors.text }]} testID="privacy-policy-body">
+          {t(data.locale, 'privacyPolicySummary')}
+        </Text>
+      </BottomSheet>
     </ScrollView>
   );
 }

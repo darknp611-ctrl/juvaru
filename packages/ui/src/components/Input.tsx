@@ -11,6 +11,8 @@ export interface InputProps {
   keyboardType?: KeyboardTypeOptions;
   secureTextEntry?: boolean;
   autoCapitalize?: 'none' | 'sentences' | 'words' | 'characters';
+  multiline?: boolean;
+  numberOfLines?: number;
   testID?: string;
 }
 
@@ -22,6 +24,8 @@ export function Input({
   keyboardType = 'default',
   secureTextEntry = false,
   autoCapitalize = 'sentences',
+  multiline = false,
+  numberOfLines,
   testID,
 }: InputProps) {
   const { colors } = useTheme();
@@ -33,6 +37,8 @@ export function Input({
         accessibilityLabel={label}
         autoCapitalize={autoCapitalize}
         keyboardType={keyboardType}
+        multiline={multiline}
+        numberOfLines={numberOfLines}
         onChangeText={onChangeText}
         placeholder={placeholder}
         placeholderTextColor={colors.textMuted}
@@ -41,6 +47,7 @@ export function Input({
         value={value}
         style={[
           styles.input,
+          multiline ? styles.multiline : null,
           {
             backgroundColor: colors.surface,
             borderColor: colors.border,
@@ -67,5 +74,10 @@ const styles = StyleSheet.create({
     borderRadius: tokens.radius.sm,
     paddingHorizontal: tokens.spacing.md,
     fontSize: tokens.typography.sizes.body,
+  },
+  multiline: {
+    minHeight: 96,
+    paddingVertical: tokens.spacing.sm,
+    textAlignVertical: 'top',
   },
 });

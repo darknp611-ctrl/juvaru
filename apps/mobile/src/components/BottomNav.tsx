@@ -2,25 +2,27 @@ import React from 'react';
 import { Pressable, StyleSheet, Text, View } from 'react-native';
 import { Home, Settings, UserCheck, Users, Wallet } from 'lucide-react-native';
 import { tokens, useTheme } from '@juvaru/ui';
+import { t, type AppLocale, type TranslationKey } from '../i18n';
 import type { MainTab } from '../types/navigation';
 
 export interface BottomNavProps {
   activeTab: MainTab;
+  locale: AppLocale;
   onSelectTab: (tab: MainTab) => void;
 }
 
 const TABS: ReadonlyArray<{
   readonly id: MainTab;
-  readonly label: string;
+  readonly labelKey: TranslationKey;
 }> = [
-  { id: 'home', label: 'Home' },
-  { id: 'groups', label: 'Groups' },
-  { id: 'friends', label: 'Friends' },
-  { id: 'personal', label: 'Personal' },
-  { id: 'settings', label: 'Settings' },
+  { id: 'home', labelKey: 'navHome' },
+  { id: 'groups', labelKey: 'navGroups' },
+  { id: 'friends', labelKey: 'navFriends' },
+  { id: 'personal', labelKey: 'navPersonal' },
+  { id: 'settings', labelKey: 'navSettings' },
 ];
 
-export function BottomNav({ activeTab, onSelectTab }: BottomNavProps) {
+export function BottomNav({ activeTab, locale, onSelectTab }: BottomNavProps) {
   const { colors } = useTheme();
 
   const renderIcon = (id: MainTab, color: string) => {
@@ -49,17 +51,18 @@ export function BottomNav({ activeTab, onSelectTab }: BottomNavProps) {
       ]}
       testID="bottom-nav-bar"
     >
-      {TABS.map((t) => {
-        const selected = activeTab === t.id;
+      {TABS.map((tabItem) => {
+        const selected = activeTab === tabItem.id;
         const fg = selected ? colors.primary : colors.textMuted;
+        const label = t(locale, tabItem.labelKey);
         return (
           <Pressable
-            key={t.id}
+            key={tabItem.id}
             accessibilityRole="button"
-            accessibilityLabel={t.label}
+            accessibilityLabel={label}
             accessibilityState={{ selected }}
-            onPress={() => onSelectTab(t.id)}
-            testID={`nav-tab-${t.id}`}
+            onPress={() => onSelectTab(tabItem.id)}
+            testID={`nav-tab-${tabItem.id}`}
             style={({ pressed }) => [
               styles.tab,
               {
@@ -68,9 +71,9 @@ export function BottomNav({ activeTab, onSelectTab }: BottomNavProps) {
               },
             ]}
           >
-            {renderIcon(t.id, fg)}
+            {renderIcon(tabItem.id, fg)}
             <Text style={[styles.label, { color: fg }]} numberOfLines={1}>
-              {t.label}
+              {label}
             </Text>
           </Pressable>
         );

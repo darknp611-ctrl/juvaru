@@ -2,7 +2,7 @@ import React, { useState } from 'react';
 import { ScrollView, StyleSheet, Text, View } from 'react-native';
 import { Plus, Users } from 'lucide-react-native';
 import {
-  computeNetBalances,
+  computeConvertedNetBalances,
   resolveEffectiveExpenses,
   simplifyDebts,
 } from '@juvaru/core';
@@ -14,10 +14,12 @@ import {
   EmptyState,
   Input,
   ListItem,
+  Toggle,
   tokens,
   useTheme,
 } from '@juvaru/ui';
 import { ScreenHeader } from '../components/ScreenHeader';
+import { t } from '../i18n';
 import type { AppDataSnapshot, Route } from '../types/navigation';
 
 export interface GroupsScreenProps {
@@ -28,8 +30,27 @@ export interface GroupsScreenProps {
   onAddMember: (groupId: string, displayName: string) => Promise<void>;
   onRemoveMember: (memberId: string) => Promise<void>;
   onArchiveGroup: (groupId: string) => Promise<void>;
+  onCreateBalanceLink: (params: {
+    groupId: string;
+    title: string;
+    currency: string;
+    summary: ReadonlyArray<{ fromName: string; toName: string; amountMinor: number }>;
+  }) => Promise<void>;
+  onRevokeBalanceLink: (id: string) => Promise<void>;
+  onToggleRecurringRule: (id: string, active: boolean) => Promise<void>;
+  onRunDueRecurring: () => Promise<number>;
+  onImportSplitwiseCsv: (
+    groupId: string,
+    csvText: string
+  ) => Promise<{ imported: number; warnings: string[] }>;
   onNavigate: (route: Route) => void;
 }
+
+const SAMPLE_SPLITWISE_CSV = [
+  'Date,Description,Category,Cost,Currency,You,Sam',
+  '2026-12-01,Train Tickets,Travel,40.00,USD,20.00,-20.00',
+  '2026-12-02,Museum Pass,Entertainment,30.00,USD,-15.00,15.00',
+].join('\n');
 
 export function GroupsScreen({
   data,
@@ -39,12 +60,19 @@ export function GroupsScreen({
   onAddMember,
   onRemoveMember,
   onArchiveGroup,
+  onCreateBalanceLink,
+  onRevokeBalanceLink,
+  onToggleRecurringRule,
+  onRunDueRecurring,
+  onImportSplitwiseCsv,
   onNavigate,
 }: GroupsScreenProps) {
   const { colors } = useTheme();
   const [groupName, setGroupName] = useState('');
   const [initialMembers, setInitialMembers] = useState('');
   const [newMemberName, setNewMemberName] = useState('');
+  const [csvText, setCsvText] = useState('');
+  const [importStatus, setImportStatus] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
 
   const selectedGroup = data.groups.find((g) => g.id === selectedGroupId) ?? null;
@@ -86,7 +114,9 @@ export function GroupsScreen({
     nameMap.set(data.currentUserId, data.currentUserName);
 
     const groupEntries = data.ledgerEntries.filter((e) => e.groupId === selectedGroup.id);
-    const balances = computeNetBalances(groupEntries, 'USD');
+    const balances = computeConvertedNetBalances(groupEntries, 'USD');
+    const groupLinks = data.balanceLinks.filter((l) => l.groupId === selectedGroup.id);
+    const groupRecurring = data.recurringRules.filter((r) => r.groupId === selectedGroup.id);
     let transfers: ReturnType<typeof simplifyDebts> = [];
     try {
       transfers = simplifyDebts(balances);
@@ -233,6 +263,133 @@ export function GroupsScreen({
             )}
           </Card>
 
+          <Card testID="group-balance-links-card">
+            <Text style={[styles.sectionTitle, { color: colors.text }]}>
+              {t(data.locale, 'balanceLinksTitle')}
+            </Text>
+            <Button
+              label={t(data.locale, 'readonlyLinkBtn')}
+              variant="secondary"
+              disabled={busy}
+              testID="group-create-link-btn"
+              onPress={() => {
+                const summary = transfers.map((tr) => ({
+                  fromName: nameMap.get(tr.from) ?? tr.from,
+                  toName: nameMap.get(tr.to) ?? tr.to,
+                  amountMinor: tr.amountMinor,
+                }));
+                void onCreateBalanceLink({
+                  groupId: selectedGroup.id,
+                  title: selectedGroup.name,
+                  currency: 'USD',
+                  summary,
+                });
+              }}
+            />
+            {groupLinks.map((lnk, idx) => (
+              <ListItem
+                key={lnk.id}
+                title={`https://juvaru.app/s/${lnk.shareToken}`}
+                subtitle={lnk.revokedAtMs ? 'Revoked' : 'Read-only active'}
+                testID={`balance-link-item-${idx}`}
+                right={
+                  !lnk.revokedAtMs ? (
+                    <Button
+                      label={t(data.locale, 'readonlyLinkRevokeBtn')}
+                      variant="ghost"
+                      testID={`balance-link-revoke-${idx}`}
+                      onPress={() => void onRevokeBalanceLink(lnk.id)}
+                    />
+                  ) : undefined
+                }
+              />
+            ))}
+          </Card>
+
+          <Card testID="group-recurring-card">
+            <Text style={[styles.sectionTitle, { color: colors.text }]}>
+              {t(data.locale, 'recurringRulesTitle')}
+            </Text>
+            {groupRecurring.length === 0 ? (
+              <Text style={[styles.muted, { color: colors.textMuted }]}>
+                No recurring rules for this group yet.
+              </Text>
+            ) : (
+              groupRecurring.map((rule, idx) => (
+                <View key={rule.id} style={styles.recurringRow} testID={`group-recurring-item-${idx}`}>
+                  <Toggle
+                    label={`${rule.description} (${rule.frequency})`}
+                    description={`${rule.currency} ${(rule.amountMinor / 100).toFixed(2)}`}
+                    value={rule.active}
+                    testID={`group-recurring-toggle-${idx}`}
+                    onValueChange={(next) => void onToggleRecurringRule(rule.id, next)}
+                  />
+                </View>
+              ))
+            )}
+            <View style={styles.inlineForm}>
+              <Button
+                label={t(data.locale, 'runDueRecurringBtn')}
+                variant="secondary"
+                disabled={busy}
+                testID="group-run-recurring-btn"
+                onPress={() => void onRunDueRecurring()}
+              />
+            </View>
+          </Card>
+
+          <Card testID="group-splitwise-import-card">
+            <Text style={[styles.sectionTitle, { color: colors.text }]}>
+              {t(data.locale, 'splitwiseImportTitle')}
+            </Text>
+            <Input
+              label="Splitwise CSV"
+              value={csvText}
+              onChangeText={setCsvText}
+              placeholder="Date,Description,Category,Cost,Currency,You,Sam"
+              multiline
+              numberOfLines={4}
+              testID="splitwise-csv-input"
+            />
+            <View style={styles.actionsRow}>
+              <Button
+                label={t(data.locale, 'splitwiseLoadSampleBtn')}
+                variant="secondary"
+                style={styles.flexBtn}
+                testID="splitwise-load-sample-btn"
+                onPress={() => {
+                  setCsvText(SAMPLE_SPLITWISE_CSV);
+                  setImportStatus(null);
+                }}
+              />
+              <Button
+                label={t(data.locale, 'splitwiseImportBtn')}
+                style={styles.flexBtn}
+                disabled={busy || !csvText.trim()}
+                testID="splitwise-import-btn"
+                onPress={async () => {
+                  setBusy(true);
+                  try {
+                    const res = await onImportSplitwiseCsv(selectedGroup.id, csvText);
+                    setImportStatus(
+                      `Imported ${res.imported} expense(s)${
+                        res.warnings.length > 0 ? ` (${res.warnings.length} warning)` : ''
+                      }.`
+                    );
+                    if (res.imported > 0) setCsvText('');
+                  } finally {
+                    setBusy(false);
+                  }
+                }}
+              />
+            </View>
+            {importStatus ? (
+              <Text style={[styles.muted, { color: colors.positive }]} testID="splitwise-import-status">
+                {importStatus}
+              </Text>
+            ) : null}
+          </Card>
+
           {!selectedGroup.archivedAt ? (
             <Button
               label="Archive Group"
@@ -251,7 +408,9 @@ export function GroupsScreen({
 
   return (
     <ScrollView contentContainerStyle={styles.container} testID="groups-screen">
-      <Text style={[styles.screenTitle, { color: colors.text }]}>Groups</Text>
+      <Text style={[styles.screenTitle, { color: colors.text }]}>
+        {t(data.locale, 'navGroups')}
+      </Text>
 
       <Card testID="create-group-card">
         <Text style={[styles.sectionTitle, { color: colors.text }]}>New Shared Group</Text>
@@ -291,7 +450,7 @@ export function GroupsScreen({
           {data.groups.map((g, idx) => {
             const count = data.groupMembers.filter((m) => m.groupId === g.id).length;
             const entries = data.ledgerEntries.filter((e) => e.groupId === g.id);
-            const myBal = computeNetBalances(entries, 'USD')[data.currentUserId] ?? 0;
+            const myBal = computeConvertedNetBalances(entries, 'USD')[data.currentUserId] ?? 0;
             return (
               <ListItem
                 key={g.id}
@@ -347,6 +506,9 @@ const styles = StyleSheet.create({
   inlineForm: {
     marginTop: tokens.spacing.md,
     gap: tokens.spacing.sm,
+  },
+  recurringRow: {
+    marginBottom: tokens.spacing.xs,
   },
   memberRight: {
     alignItems: 'flex-end',
