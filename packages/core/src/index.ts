@@ -3,3 +3,8 @@ export * from './capture';
 export * from './splits';
 export * from './ledger';
 export * from './sync';
+export * from './personal';
+export * from './merchantRules';
+export * from './recurring';
+export * from './importSplitwise';
+export * from './signedConfig';

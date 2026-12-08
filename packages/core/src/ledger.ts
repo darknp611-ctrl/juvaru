@@ -1,3 +1,4 @@
+import { convertAmountMinor } from './money';
 import type { SplitShare, SplitType } from './splits';
 
 export type LedgerEntryKind =
@@ -25,6 +26,8 @@ export interface LedgerEntry {
   readonly amountMinor: number;
   readonly currency: string;
   readonly exchangeRateMicros: number;
+  readonly baseCurrency?: string | null;
+  readonly recurringRuleId?: string | null;
   readonly splitType?: SplitType | null;
   readonly payers: readonly PayerContribution[];
   readonly splits: readonly SplitShare[];
@@ -206,4 +209,89 @@ export function createRefundReversalEntry(
     version: 1,
     createdAtMs,
   };
+}
+
+/**
+ * Computes net balances converted into `targetCurrency` using each entry's
+ * locked `exchangeRateMicros` when `entry.baseCurrency === targetCurrency` (or
+ * directly if `entry.currency === targetCurrency`). Preserves zero-sum balance
+ * across participants per converted entry.
+ */
+export function computeConvertedNetBalances(
+  entries: readonly LedgerEntry[],
+  targetCurrency: string
+): Record<string, number> {
+  const normalizedTarget = targetCurrency.trim().toUpperCase();
+  const net = new Map<string, number>();
+
+  const applyConvertedEntry = (e: LedgerEntry) => {
+    const entryCurrency = e.currency.trim().toUpperCase();
+    const rate =
+      entryCurrency === normalizedTarget
+        ? 1_000_000
+        : (e.baseCurrency?.trim().toUpperCase() === normalizedTarget || !e.baseCurrency)
+          ? e.exchangeRateMicros
+          : null;
+    if (rate === null || rate <= 0) return;
+
+    const rawDelta = new Map<string, number>();
+    for (const payer of e.payers) {
+      rawDelta.set(payer.participantId, (rawDelta.get(payer.participantId) ?? 0) + payer.paidMinor);
+    }
+    for (const share of e.splits) {
+      rawDelta.set(
+        share.participantId,
+        (rawDelta.get(share.participantId) ?? 0) - share.shareMinor
+      );
+    }
+
+    const participantIds = Array.from(rawDelta.keys()).sort((a, b) => a.localeCompare(b));
+    if (participantIds.length === 0) return;
+
+    let convertedSum = 0;
+    const convertedById = new Map<string, number>();
+    for (const pid of participantIds) {
+      const converted = convertAmountMinor(rawDelta.get(pid) ?? 0, rate);
+      convertedById.set(pid, converted);
+      convertedSum += converted;
+    }
+
+    // Absorb +/-1 minor rounding drift on the first positive creditor (or first id) so balances stay exact zero-sum.
+    if (convertedSum !== 0) {
+      const anchorId =
+        participantIds.find((pid) => (convertedById.get(pid) ?? 0) > 0) ?? participantIds[0];
+      convertedById.set(anchorId, (convertedById.get(anchorId) ?? 0) - convertedSum);
+    }
+
+    for (const [pid, delta] of convertedById.entries()) {
+      net.set(pid, (net.get(pid) ?? 0) + delta);
+    }
+  };
+
+  for (const resolved of resolveEffectiveExpenses(entries)) {
+    if (resolved.isDeleted) continue;
+    applyConvertedEntry(resolved.effectiveEntry);
+  }
+  for (const e of entries) {
+    if (e.kind !== 'SETTLEMENT') continue;
+    applyConvertedEntry(e);
+  }
+
+  const result: Record<string, number> = {};
+  for (const [id, bal] of Array.from(net.entries()).sort((a, b) => a[0].localeCompare(b[0]))) {
+    if (bal !== 0) {
+      result[id] = bal;
+    }
+  }
+  return result;
+}
+
+export function listCurrenciesInEntries(entries: readonly LedgerEntry[]): string[] {
+  const set = new Set<string>();
+  for (const resolved of resolveEffectiveExpenses(entries)) {
+    if (!resolved.isDeleted) {
+      set.add(resolved.effectiveEntry.currency.toUpperCase());
+    }
+  }
+  return Array.from(set).sort((a, b) => a.localeCompare(b));
 }
