@@ -1,0 +1,58 @@
+appId: com.juvaru.app
+tags:
+  - full
+  - phase3
+---
+- launchApp:
+    clearState: true
+- assertVisible:
+    id: "juvaru-home-screen"
+- tapOn:
+    id: "nav-tab-settings"
+- assertVisible:
+    id: "settings-screen"
+- tapOn:
+    id: "settings-capture-health-btn"
+- assertVisible:
+    id: "capture-health-screen"
+- assertVisible:
+    id: "capture-health-honest-note"
+- scrollUntilVisible:
+    element:
+      id: "ios-template-item-0"
+    direction: DOWN
+- assertVisible:
+    id: "ios-template-item-0"
+- scrollUntilVisible:
+    element:
+      id: "receipt-load-sample-btn"
+    direction: DOWN
+- tapOn:
+    id: "receipt-load-sample-btn"
+- scrollUntilVisible:
+    element:
+      id: "receipt-scan-btn"
+    direction: DOWN
+- tapOn:
+    id: "receipt-scan-btn"
+- scrollUntilVisible:
+    element:
+      id: "receipt-scan-status"
+    direction: DOWN
+- assertVisible: ".*BLUE BOTTLE COFFEE.*"
+- tapOn:
+    id: "screen-back-btn"
+- assertVisible:
+    id: "settings-screen"
+- tapOn:
+    id: "nav-tab-home"
+- assertVisible:
+    id: "juvaru-home-screen"
+- scrollUntilVisible:
+    element:
+      text: "BLUE BOTTLE COFFEE"
+    direction: DOWN
+- assertVisible: "BLUE BOTTLE COFFEE"
+- tapOn:
+    id: "action-personal-0"
+- assertVisible: "Status: POSTED | Decision: PERSONAL"
