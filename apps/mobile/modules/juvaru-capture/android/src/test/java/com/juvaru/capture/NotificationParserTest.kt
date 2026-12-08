@@ -1,9 +1,12 @@
 package com.juvaru.capture
 
 import com.juvaru.capture.core.CaptureStatus
+import com.juvaru.capture.core.DynamicParserTemplate
 import com.juvaru.capture.core.NotificationParser
 import com.juvaru.capture.core.ParseResult
+import com.juvaru.capture.core.SignedConfigManager
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
@@ -76,5 +79,64 @@ class NotificationParserTest {
       timestampMs = 1765173800000L
     )
     assertEquals(ParseResult.Ignored("not-allowlisted"), whatsapp)
+  }
+
+  @Test
+  fun verifiesEd25519SignedParserConfigAndRejectsTamperedOrRollback() {
+    val pubHex = "79b5562e8fe654f94078b112e8a98ba7901f853ae695bed7e0e3910bad049664"
+    val sigHex =
+      "35dbcdfc22021b37cc88bac90a52d986a1a4ba6ed1711424cecb2ed9772827da76486eb87677f309d36b90f72a3f0540be497b35265b2d7681b09dcb702a5f0e"
+
+    val canonical = SignedConfigManager.buildCanonicalPayloadJson(
+      version = 2L,
+      issuedAtMs = 1000000L,
+      expiresAtMs = 9999999999999L,
+      templates = listOf(
+        DynamicParserTemplate(
+          id = "tpl-1",
+          packageName = "com.google.android.apps.walletnfcrel",
+          amountPattern = """USD\s*([0-9]+\.[0-9]{2})""",
+          merchantPattern = """at\s+(.+)"""
+        )
+      )
+    )
+
+    assertNull(
+      SignedConfigManager.verifyCanonicalPayload(
+        canonicalJson = canonical,
+        signatureHex = sigHex,
+        pinnedPublicKeyHex = pubHex,
+        expiresAtMs = 9999999999999L,
+        version = 2L,
+        nowMs = 2000000L,
+        currentVersion = 1L
+      )
+    )
+
+    assertEquals(
+      "bad_signature",
+      SignedConfigManager.verifyCanonicalPayload(
+        canonicalJson = canonical.replace("tpl-1", "tpl-tampered"),
+        signatureHex = sigHex,
+        pinnedPublicKeyHex = pubHex,
+        expiresAtMs = 9999999999999L,
+        version = 2L,
+        nowMs = 2000000L,
+        currentVersion = 1L
+      )
+    )
+
+    assertEquals(
+      "rollback_version",
+      SignedConfigManager.verifyCanonicalPayload(
+        canonicalJson = canonical,
+        signatureHex = sigHex,
+        pinnedPublicKeyHex = pubHex,
+        expiresAtMs = 9999999999999L,
+        version = 2L,
+        nowMs = 2000000L,
+        currentVersion = 3L
+      )
+    )
   }
 }

@@ -4,7 +4,9 @@ import android.content.ComponentName
 import android.content.Intent
 import android.provider.Settings
 import com.juvaru.capture.core.CaptureStore
+import com.juvaru.capture.core.SignedConfigManager
 import com.juvaru.capture.core.UserDecision
+import com.juvaru.capture.core.VerifyEnvelopeOutcome
 import expo.modules.kotlin.modules.Module
 import expo.modules.kotlin.modules.ModuleDefinition
 
@@ -78,6 +80,25 @@ class JuvaruCaptureModule : Module() {
       val bytes = ByteArray(32)
       java.security.SecureRandom().nextBytes(bytes)
       bytes.joinToString("") { "%02x".format(it) }
+    }
+
+    Function("getParserConfigVersion") {
+      SignedConfigManager.getCurrentVersion(context).toInt()
+    }
+
+    Function("applySignedParserConfig") { envelopeJson: String, publicKeyHex: String? ->
+      val key = publicKeyHex ?: SignedConfigManager.DEFAULT_PUBLIC_KEY_HEX
+      when (val outcome = SignedConfigManager.verifyAndApplyEnvelope(context, envelopeJson, key)) {
+        is VerifyEnvelopeOutcome.Accepted -> mapOf(
+          "valid" to true,
+          "version" to outcome.version.toInt(),
+          "templateCount" to outcome.templates.size
+        )
+        is VerifyEnvelopeOutcome.Rejected -> mapOf(
+          "valid" to false,
+          "reason" to outcome.reason
+        )
+      }
     }
   }
 }

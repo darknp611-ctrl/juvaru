@@ -50,3 +50,8 @@
 - Added `supabase/migrations/20261208000003_phase2_launch.sql` (`budgets`, `recurring_expenses`, `merchant_rules`, `balance_share_links`, `get_readonly_balance_link` RPC, multi-currency `base_currency`/`recurring_rule_id` columns, updated `delete_and_anonymize_account` + forced RLS) and extended `supabase/tests/rls_and_ledger_test.sql`.
 - Extended `apps/mobile/src/data/localDb.ts` & `supabaseClient.ts` with SQLCipher CRUD/sync for budgets, recurring rules (`runDueRecurringRules`), merchant rules, balance share links, app locale (`en`/`fr`), and expanded export/anonymization.
 - Verified `npm run lint`, `npm run typecheck`, `npm run test` (`8 files / 29 tests`), and `npm run test:db` (`DB tests PASSED`) on local Supabase Postgres 17.
+
+## 2026-12-08 — Phase 2 Task 3: Kotlin Ed25519 Signed Config Verifier, EN/FR i18n & Checkpoint
+- Implemented pure RFC 8032 `Ed25519Verifier.kt` + `SignedConfigManager.kt` in `apps/mobile/modules/juvaru-capture` (exposed via `JuvaruCaptureModule.kt` & `apps/mobile/src/native/juvaruCapture.ts`), cross-tested in `NotificationParserTest.kt` against a real `tweetnacl` signature vector plus tamper/rollback rejection.
+- Created typed English/French localization dictionary (`apps/mobile/src/i18n/index.ts`) and parity test (`i18n.test.ts`).
+- Verified `npm run lint`, `npm run typecheck`, `npm run test` (`9 files / 30 tests`), and `./gradlew.bat :juvaru-capture:testDebugUnitTest --no-daemon` (`BUILD SUCCESSFUL`).
