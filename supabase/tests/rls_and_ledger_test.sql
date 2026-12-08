@@ -67,6 +67,18 @@ INSERT INTO juvaru.ledger_entries (
 INSERT INTO juvaru.audit_log (id, actor_user_id, action, entity_type, entity_id)
 VALUES ('ffffffff-ffff-ffff-ffff-ffffffffffff', '11111111-1111-1111-1111-111111111111', 'CREATE', 'ledger_entry', 'eeeeeeee-eeee-eeee-eeee-eeeeeeeeeeee');
 
+INSERT INTO juvaru.budgets (id, space_id, owner_user_id, category, limit_minor, currency)
+VALUES ('12121212-1212-1212-1212-121212121212', 'aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa', '11111111-1111-1111-1111-111111111111', 'Food', 5000, 'USD');
+
+INSERT INTO juvaru.merchant_rules (id, owner_user_id, normalized_merchant, category, default_decision, target_group_id)
+VALUES ('13131313-1313-1313-1313-131313131313', '11111111-1111-1111-1111-111111111111', 'blue bottle', 'Coffee', 'PERSONAL', NULL);
+
+INSERT INTO juvaru.recurring_expenses (id, group_id, created_by, description, amount_minor, currency, payer_id, frequency, next_due_ms)
+VALUES ('14141414-1414-1414-1414-141414141414', 'cccccccc-cccc-cccc-cccc-cccccccccccc', '11111111-1111-1111-1111-111111111111', 'Rent', 100000, 'USD', '11111111-1111-1111-1111-111111111111', 'monthly', 1765200000000);
+
+INSERT INTO juvaru.balance_share_links (id, share_token, owner_user_id, group_id, title, currency, summary_json)
+VALUES ('15151515-1515-1515-1515-151515151515', 'tok_alice_trip_ro', '11111111-1111-1111-1111-111111111111', 'cccccccc-cccc-cccc-cccc-cccccccccccc', 'Alice Trip Balances', 'USD', '[{"from":"Bob","to":"Alice","amountMinor":2250}]'::jsonb);
+
 -- Verify UPDATE and DELETE on ledger_entries are blocked
 DO $$
 BEGIN
@@ -119,6 +131,21 @@ BEGIN
 
   SELECT COUNT(*) INTO cnt FROM juvaru.audit_log;
   IF cnt <> 0 THEN RAISE EXCEPTION 'RLS leak: User B read User A audit_log'; END IF;
+
+  SELECT COUNT(*) INTO cnt FROM juvaru.budgets;
+  IF cnt <> 0 THEN RAISE EXCEPTION 'RLS leak: User B read User A budgets'; END IF;
+
+  SELECT COUNT(*) INTO cnt FROM juvaru.merchant_rules;
+  IF cnt <> 0 THEN RAISE EXCEPTION 'RLS leak: User B read User A merchant_rules'; END IF;
+
+  SELECT COUNT(*) INTO cnt FROM juvaru.recurring_expenses;
+  IF cnt <> 0 THEN RAISE EXCEPTION 'RLS leak: User B read User A recurring_expenses'; END IF;
+
+  SELECT COUNT(*) INTO cnt FROM juvaru.balance_share_links;
+  IF cnt <> 0 THEN RAISE EXCEPTION 'RLS leak: User B read User A balance_share_links'; END IF;
+
+  SELECT COUNT(*) INTO cnt FROM juvaru.get_readonly_balance_link('tok_alice_trip_ro');
+  IF cnt <> 1 THEN RAISE EXCEPTION 'Expected read-only balance share link RPC to resolve active token'; END IF;
 END $$;
 
 -- Account deletion & anonymization check as User A
@@ -130,12 +157,20 @@ DECLARE
   pname TEXT;
   pcount INTEGER;
   lcount INTEGER;
+  bcount INTEGER;
+  rcount INTEGER;
 BEGIN
   SELECT display_name INTO pname FROM juvaru.profiles WHERE id = '11111111-1111-1111-1111-111111111111';
   IF pname <> 'Deleted user' THEN RAISE EXCEPTION 'Expected anonymized display_name, got %', pname; END IF;
 
   SELECT COUNT(*) INTO pcount FROM juvaru.personal_entries;
   IF pcount <> 0 THEN RAISE EXCEPTION 'Expected private personal_entries removed on account deletion'; END IF;
+
+  SELECT COUNT(*) INTO bcount FROM juvaru.budgets;
+  IF bcount <> 0 THEN RAISE EXCEPTION 'Expected private budgets removed on account deletion'; END IF;
+
+  SELECT COUNT(*) INTO rcount FROM juvaru.recurring_expenses WHERE active = TRUE;
+  IF rcount <> 0 THEN RAISE EXCEPTION 'Expected recurring_expenses deactivated on account deletion'; END IF;
 
   SELECT COUNT(*) INTO lcount FROM juvaru.ledger_entries;
   IF lcount <> 1 THEN RAISE EXCEPTION 'Expected shared ledger history preserved on account deletion'; END IF;

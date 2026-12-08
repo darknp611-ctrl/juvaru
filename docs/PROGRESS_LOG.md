@@ -45,3 +45,8 @@
 ## 2026-12-08 — Phase 2 Task 1: Pure Core Engine Extensions (`@juvaru/core`)
 - Added multi-currency `BigInt` exchange conversion (`convertAmountMinor`, `convertMoney`, `parseMajorToMinorStrict`, `computeConvertedNetBalances`), budget & month-end carry-forward engine (`personal.ts`), on-device merchant rules (`merchantRules.ts`), recurring expense scheduler (`recurring.ts`), Splitwise CSV importer (`importSplitwise.ts`), and `Ed25519` signed remote parser config verifier (`signedConfig.ts` via `tweetnacl`).
 - Added unit/property tests in `packages/core/src/__tests__/phase2.test.ts`; verified `npm run lint`, `npm run typecheck`, and `npm run test` (`8 files / 29 tests`) pass.
+
+## 2026-12-08 — Phase 2 Task 2: DB Schema, RLS & Client Storage Extensions
+- Added `supabase/migrations/20261208000003_phase2_launch.sql` (`budgets`, `recurring_expenses`, `merchant_rules`, `balance_share_links`, `get_readonly_balance_link` RPC, multi-currency `base_currency`/`recurring_rule_id` columns, updated `delete_and_anonymize_account` + forced RLS) and extended `supabase/tests/rls_and_ledger_test.sql`.
+- Extended `apps/mobile/src/data/localDb.ts` & `supabaseClient.ts` with SQLCipher CRUD/sync for budgets, recurring rules (`runDueRecurringRules`), merchant rules, balance share links, app locale (`en`/`fr`), and expanded export/anonymization.
+- Verified `npm run lint`, `npm run typecheck`, `npm run test` (`8 files / 29 tests`), and `npm run test:db` (`DB tests PASSED`) on local Supabase Postgres 17.

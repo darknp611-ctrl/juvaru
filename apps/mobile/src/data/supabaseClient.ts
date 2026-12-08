@@ -91,6 +91,8 @@ export async function pushOutboxMutation(item: OutboxMutation): Promise<SyncTran
         amount_minor: entry.amountMinor,
         currency: entry.currency,
         exchange_rate_micros: entry.exchangeRateMicros,
+        base_currency: entry.baseCurrency ?? null,
+        recurring_rule_id: entry.recurringRuleId ?? null,
         split_type: entry.splitType ?? null,
         splits_json: entry.splits,
         description: entry.description,
@@ -143,4 +145,27 @@ export async function deleteAndAnonymizeRemoteAccount(userId: string): Promise<v
     .schema('juvaru')
     .rpc('delete_and_anonymize_account', { target_uid: userId });
   if (error) throw error;
+}
+
+export async function publishRemoteBalanceLink(params: {
+  id: string;
+  shareToken: string;
+  ownerUserId: string;
+  groupId: string | null;
+  title: string;
+  currency: string;
+  summary: unknown[];
+}): Promise<boolean> {
+  const sb = getSupabaseClient();
+  if (!sb) return false;
+  const { error } = await sb.schema('juvaru').from('balance_share_links').insert({
+    id: params.id,
+    share_token: params.shareToken,
+    owner_user_id: params.ownerUserId,
+    group_id: params.groupId,
+    title: params.title,
+    currency: params.currency,
+    summary_json: params.summary,
+  });
+  return !error;
 }

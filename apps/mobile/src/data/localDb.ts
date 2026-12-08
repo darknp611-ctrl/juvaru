@@ -1,14 +1,33 @@
 import * as SQLite from 'expo-sqlite';
 import {
+  DEFAULT_EXCHANGE_RATE_MICROS,
   DEFAULT_WALLET_ALLOWLIST,
   enqueueOutbox,
+  generateDueRecurringInstances,
   reconcileOutboxItem,
+  splitEqual,
+  upsertMerchantRule,
+  type BudgetRule,
   type LedgerEntry,
+  type MerchantRule,
   type OutboxMutation,
+  type RecurringRule,
+  type SuggestedDecision,
   type SyncTransportResult,
 } from '@juvaru/core';
 import { createUuidV4 } from '../utils/formatting';
 import { getOrCreateDatabaseKey } from './keystore';
+
+export interface LocalBalanceLink {
+  readonly id: string;
+  readonly shareToken: string;
+  readonly groupId: string | null;
+  readonly title: string;
+  readonly currency: string;
+  readonly summaryJson: string;
+  readonly revokedAtMs: number | null;
+  readonly createdAtMs: number;
+}
 
 export interface LocalGroup {
   readonly id: string;
@@ -156,6 +175,53 @@ async function initSchema(db: SQLite.SQLiteDatabase): Promise<void> {
       value_json TEXT NOT NULL
     );
 
+    CREATE TABLE IF NOT EXISTS local_budgets (
+      id TEXT PRIMARY KEY NOT NULL,
+      space_id TEXT NOT NULL,
+      category TEXT NOT NULL,
+      limit_minor INTEGER NOT NULL,
+      currency TEXT NOT NULL,
+      month_key TEXT
+    );
+
+    CREATE TABLE IF NOT EXISTS local_recurring_rules (
+      id TEXT PRIMARY KEY NOT NULL,
+      group_id TEXT,
+      friend_link_id TEXT,
+      description TEXT NOT NULL,
+      amount_minor INTEGER NOT NULL,
+      currency TEXT NOT NULL,
+      split_type TEXT NOT NULL,
+      payer_id TEXT NOT NULL,
+      participant_ids_json TEXT NOT NULL,
+      frequency TEXT NOT NULL,
+      next_due_ms INTEGER NOT NULL,
+      active INTEGER NOT NULL DEFAULT 1,
+      created_by TEXT NOT NULL,
+      last_generated_ms INTEGER
+    );
+
+    CREATE TABLE IF NOT EXISTS local_merchant_rules (
+      id TEXT PRIMARY KEY NOT NULL,
+      normalized_merchant TEXT NOT NULL UNIQUE,
+      category TEXT NOT NULL,
+      default_decision TEXT NOT NULL,
+      target_group_id TEXT,
+      hit_count INTEGER NOT NULL DEFAULT 1,
+      updated_at_ms INTEGER NOT NULL
+    );
+
+    CREATE TABLE IF NOT EXISTS local_balance_links (
+      id TEXT PRIMARY KEY NOT NULL,
+      share_token TEXT NOT NULL UNIQUE,
+      group_id TEXT,
+      title TEXT NOT NULL,
+      currency TEXT NOT NULL,
+      summary_json TEXT NOT NULL,
+      revoked_at_ms INTEGER,
+      created_at_ms INTEGER NOT NULL
+    );
+
     CREATE TABLE IF NOT EXISTS sync_outbox (
       id TEXT PRIMARY KEY NOT NULL,
       idempotency_key TEXT NOT NULL UNIQUE,
@@ -171,11 +237,18 @@ async function initSchema(db: SQLite.SQLiteDatabase): Promise<void> {
     );
   `);
 
-  // Safe migration if local_friends already existed without claimed_at_ms
-  try {
-    await db.execAsync(`ALTER TABLE local_friends ADD COLUMN claimed_at_ms INTEGER;`);
-  } catch {
-    // Column already exists
+  // Safe migrations for existing devices
+  const safeAlters = [
+    `ALTER TABLE local_friends ADD COLUMN claimed_at_ms INTEGER;`,
+    `ALTER TABLE local_ledger_entries ADD COLUMN base_currency TEXT;`,
+    `ALTER TABLE local_ledger_entries ADD COLUMN recurring_rule_id TEXT;`,
+  ];
+  for (const sql of safeAlters) {
+    try {
+      await db.execAsync(sql);
+    } catch {
+      // Column already exists
+    }
   }
 }
 
@@ -212,9 +285,9 @@ export async function appendLocalLedgerEntry(entry: LedgerEntry): Promise<void> 
     await db.runAsync(
       `INSERT OR IGNORE INTO local_ledger_entries (
         id, idempotency_key, kind, target_entry_id, group_id, friend_link_id,
-        created_by, amount_minor, currency, exchange_rate_micros, split_type,
-        payers_json, splits_json, description, version, created_at_ms
-      ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+        created_by, amount_minor, currency, exchange_rate_micros, base_currency,
+        recurring_rule_id, split_type, payers_json, splits_json, description, version, created_at_ms
+      ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
       [
         entry.id,
         entry.idempotencyKey,
@@ -226,6 +299,8 @@ export async function appendLocalLedgerEntry(entry: LedgerEntry): Promise<void> 
         entry.amountMinor,
         entry.currency,
         entry.exchangeRateMicros,
+        entry.baseCurrency ?? null,
+        entry.recurringRuleId ?? null,
         entry.splitType ?? null,
         JSON.stringify(entry.payers),
         JSON.stringify(entry.splits),
@@ -301,6 +376,8 @@ export async function listLocalLedgerEntries(): Promise<LedgerEntry[]> {
     amount_minor: number;
     currency: string;
     exchange_rate_micros: number;
+    base_currency: string | null;
+    recurring_rule_id: string | null;
     split_type: LedgerEntry['splitType'];
     payers_json: string;
     splits_json: string;
@@ -320,6 +397,8 @@ export async function listLocalLedgerEntries(): Promise<LedgerEntry[]> {
     amountMinor: r.amount_minor,
     currency: r.currency,
     exchangeRateMicros: r.exchange_rate_micros,
+    baseCurrency: r.base_currency ?? null,
+    recurringRuleId: r.recurring_rule_id ?? null,
     splitType: r.split_type,
     payers: JSON.parse(r.payers_json) as LedgerEntry['payers'],
     splits: JSON.parse(r.splits_json) as LedgerEntry['splits'],
@@ -815,8 +894,314 @@ export async function saveOutboxReconciliation(
   return updated;
 }
 
+export async function listLocalBudgets(): Promise<BudgetRule[]> {
+  const db = await getLocalDb();
+  const rows = await db.getAllAsync<{
+    id: string;
+    space_id: string;
+    category: string;
+    limit_minor: number;
+    currency: string;
+    month_key: string | null;
+  }>(`SELECT * FROM local_budgets ORDER BY category ASC`);
+  return rows.map((r) => ({
+    id: r.id,
+    spaceId: r.space_id,
+    category: r.category,
+    limitMinor: r.limit_minor,
+    currency: r.currency,
+    monthKey: r.month_key,
+  }));
+}
+
+export async function upsertLocalBudget(budget: Omit<BudgetRule, 'id'> & { id?: string }): Promise<BudgetRule> {
+  const db = await getLocalDb();
+  const record: BudgetRule = {
+    id: budget.id ?? createUuidV4(),
+    spaceId: budget.spaceId,
+    category: budget.category.trim() || 'ALL',
+    limitMinor: budget.limitMinor,
+    currency: budget.currency.trim().toUpperCase(),
+    monthKey: budget.monthKey ?? null,
+  };
+  await db.runAsync(
+    `INSERT INTO local_budgets (id, space_id, category, limit_minor, currency, month_key)
+     VALUES (?, ?, ?, ?, ?, ?)
+     ON CONFLICT(id) DO UPDATE SET limit_minor = excluded.limit_minor, category = excluded.category`,
+    [record.id, record.spaceId, record.category, record.limitMinor, record.currency, record.monthKey ?? null]
+  );
+  return record;
+}
+
+export async function listLocalRecurringRules(): Promise<RecurringRule[]> {
+  const db = await getLocalDb();
+  const rows = await db.getAllAsync<{
+    id: string;
+    group_id: string | null;
+    friend_link_id: string | null;
+    description: string;
+    amount_minor: number;
+    currency: string;
+    split_type: RecurringRule['splitType'];
+    payer_id: string;
+    participant_ids_json: string;
+    frequency: RecurringRule['frequency'];
+    next_due_ms: number;
+    active: number;
+    created_by: string;
+    last_generated_ms: number | null;
+  }>(`SELECT * FROM local_recurring_rules ORDER BY next_due_ms ASC`);
+  return rows.map((r) => ({
+    id: r.id,
+    groupId: r.group_id,
+    friendLinkId: r.friend_link_id,
+    description: r.description,
+    amountMinor: r.amount_minor,
+    currency: r.currency,
+    splitType: r.split_type,
+    payerId: r.payer_id,
+    participantIds: JSON.parse(r.participant_ids_json) as string[],
+    frequency: r.frequency,
+    nextDueMs: r.next_due_ms,
+    active: r.active === 1,
+    createdBy: r.created_by,
+    lastGeneratedMs: r.last_generated_ms,
+  }));
+}
+
+export async function createLocalRecurringRule(
+  rule: Omit<RecurringRule, 'id'>
+): Promise<RecurringRule> {
+  const db = await getLocalDb();
+  const record: RecurringRule = { ...rule, id: createUuidV4() };
+  await db.runAsync(
+    `INSERT INTO local_recurring_rules (
+      id, group_id, friend_link_id, description, amount_minor, currency, split_type,
+      payer_id, participant_ids_json, frequency, next_due_ms, active, created_by, last_generated_ms
+    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+    [
+      record.id,
+      record.groupId ?? null,
+      record.friendLinkId ?? null,
+      record.description,
+      record.amountMinor,
+      record.currency,
+      record.splitType,
+      record.payerId,
+      JSON.stringify(record.participantIds),
+      record.frequency,
+      record.nextDueMs,
+      record.active ? 1 : 0,
+      record.createdBy,
+      record.lastGeneratedMs ?? null,
+    ]
+  );
+  return record;
+}
+
+export async function toggleLocalRecurringRule(id: string, active: boolean): Promise<void> {
+  const db = await getLocalDb();
+  await db.runAsync(`UPDATE local_recurring_rules SET active = ? WHERE id = ?`, [active ? 1 : 0, id]);
+}
+
+export async function runDueRecurringRules(nowMs = Date.now()): Promise<number> {
+  const rules = await listLocalRecurringRules();
+  const { dueInstances, updatedRules } = generateDueRecurringInstances(rules, nowMs);
+  if (dueInstances.length === 0) return 0;
+
+  const db = await getLocalDb();
+  for (const due of dueInstances) {
+    const entry: LedgerEntry = {
+      id: createUuidV4(),
+      idempotencyKey: due.idempotencyKey,
+      kind: 'EXPENSE',
+      groupId: due.groupId,
+      friendLinkId: due.friendLinkId,
+      createdBy: due.createdBy,
+      amountMinor: due.amountMinor,
+      currency: due.currency,
+      exchangeRateMicros: DEFAULT_EXCHANGE_RATE_MICROS,
+      recurringRuleId: due.ruleId,
+      splitType: 'equal',
+      payers: [{ participantId: due.payerId, paidMinor: due.amountMinor }],
+      splits: splitEqual(due.amountMinor, [...due.participantIds]),
+      description: `${due.description} (Recurring)`,
+      version: 1,
+      createdAtMs: due.dueAtMs,
+    };
+    await appendLocalLedgerEntry(entry);
+  }
+  for (const r of updatedRules) {
+    await db.runAsync(
+      `UPDATE local_recurring_rules SET next_due_ms = ?, last_generated_ms = ? WHERE id = ?`,
+      [r.nextDueMs, r.lastGeneratedMs ?? null, r.id]
+    );
+  }
+  return dueInstances.length;
+}
+
+export async function listLocalMerchantRules(): Promise<MerchantRule[]> {
+  const db = await getLocalDb();
+  const rows = await db.getAllAsync<{
+    id: string;
+    normalized_merchant: string;
+    category: string;
+    default_decision: SuggestedDecision;
+    target_group_id: string | null;
+    hit_count: number;
+    updated_at_ms: number;
+  }>(`SELECT * FROM local_merchant_rules ORDER BY hit_count DESC, updated_at_ms DESC`);
+  return rows.map((r) => ({
+    id: r.id,
+    normalizedMerchant: r.normalized_merchant,
+    category: r.category,
+    defaultDecision: r.default_decision,
+    targetGroupId: r.target_group_id,
+    hitCount: r.hit_count,
+    updatedAtMs: r.updated_at_ms,
+  }));
+}
+
+export async function learnLocalMerchantRule(params: {
+  merchant: string;
+  category: string;
+  defaultDecision: SuggestedDecision;
+  targetGroupId?: string | null;
+}): Promise<MerchantRule[]> {
+  const current = await listLocalMerchantRules();
+  const next = upsertMerchantRule(current, {
+    id: createUuidV4(),
+    merchant: params.merchant,
+    category: params.category,
+    defaultDecision: params.defaultDecision,
+    targetGroupId: params.targetGroupId ?? null,
+    nowMs: Date.now(),
+  });
+  const db = await getLocalDb();
+  for (const rule of next) {
+    await db.runAsync(
+      `INSERT INTO local_merchant_rules (
+        id, normalized_merchant, category, default_decision, target_group_id, hit_count, updated_at_ms
+      ) VALUES (?, ?, ?, ?, ?, ?, ?)
+      ON CONFLICT(normalized_merchant) DO UPDATE SET
+        category = excluded.category,
+        default_decision = excluded.default_decision,
+        target_group_id = excluded.target_group_id,
+        hit_count = excluded.hit_count,
+        updated_at_ms = excluded.updated_at_ms`,
+      [
+        rule.id,
+        rule.normalizedMerchant,
+        rule.category,
+        rule.defaultDecision,
+        rule.targetGroupId ?? null,
+        rule.hitCount,
+        rule.updatedAtMs,
+      ]
+    );
+  }
+  return next;
+}
+
+export async function listLocalBalanceLinks(): Promise<LocalBalanceLink[]> {
+  const db = await getLocalDb();
+  const rows = await db.getAllAsync<{
+    id: string;
+    share_token: string;
+    group_id: string | null;
+    title: string;
+    currency: string;
+    summary_json: string;
+    revoked_at_ms: number | null;
+    created_at_ms: number;
+  }>(`SELECT * FROM local_balance_links ORDER BY created_at_ms DESC`);
+  return rows.map((r) => ({
+    id: r.id,
+    shareToken: r.share_token,
+    groupId: r.group_id,
+    title: r.title,
+    currency: r.currency,
+    summaryJson: r.summary_json,
+    revokedAtMs: r.revoked_at_ms,
+    createdAtMs: r.created_at_ms,
+  }));
+}
+
+export async function createLocalBalanceLink(params: {
+  groupId: string | null;
+  title: string;
+  currency: string;
+  summary: ReadonlyArray<{ fromName: string; toName: string; amountMinor: number }>;
+}): Promise<LocalBalanceLink> {
+  const db = await getLocalDb();
+  const link: LocalBalanceLink = {
+    id: createUuidV4(),
+    shareToken: `jvr_${createUuidV4().replaceAll('-', '').slice(0, 16)}`,
+    groupId: params.groupId,
+    title: params.title,
+    currency: params.currency.toUpperCase(),
+    summaryJson: JSON.stringify(params.summary),
+    revokedAtMs: null,
+    createdAtMs: Date.now(),
+  };
+  await db.runAsync(
+    `INSERT INTO local_balance_links (id, share_token, group_id, title, currency, summary_json, revoked_at_ms, created_at_ms)
+     VALUES (?, ?, ?, ?, ?, ?, NULL, ?)`,
+    [
+      link.id,
+      link.shareToken,
+      link.groupId,
+      link.title,
+      link.currency,
+      link.summaryJson,
+      link.createdAtMs,
+    ]
+  );
+  return link;
+}
+
+export async function revokeLocalBalanceLink(id: string): Promise<void> {
+  const db = await getLocalDb();
+  await db.runAsync(`UPDATE local_balance_links SET revoked_at_ms = ? WHERE id = ?`, [
+    Date.now(),
+    id,
+  ]);
+}
+
+export async function getLocalLocale(): Promise<'en' | 'fr'> {
+  const db = await getLocalDb();
+  const rows = await db.getAllAsync<{ value_json: string }>(
+    `SELECT value_json FROM local_app_settings WHERE key = 'app_locale'`
+  );
+  if (rows.length === 0) return 'en';
+  const parsed = JSON.parse(rows[0].value_json) as string;
+  return parsed === 'fr' ? 'fr' : 'en';
+}
+
+export async function setLocalLocale(locale: 'en' | 'fr'): Promise<void> {
+  const db = await getLocalDb();
+  await db.runAsync(
+    `INSERT INTO local_app_settings (key, value_json) VALUES ('app_locale', ?)
+     ON CONFLICT(key) DO UPDATE SET value_json = excluded.value_json`,
+    [JSON.stringify(locale)]
+  );
+}
+
 export async function exportAllLocalData(): Promise<string> {
-  const [groups, members, friends, ledger, spaces, personal, consents, outbox] = await Promise.all([
+  const [
+    groups,
+    members,
+    friends,
+    ledger,
+    spaces,
+    personal,
+    consents,
+    outbox,
+    budgets,
+    recurringRules,
+    merchantRules,
+    balanceLinks,
+  ] = await Promise.all([
     listLocalGroups(),
     listLocalGroupMembers(),
     listLocalFriends(),
@@ -825,6 +1210,10 @@ export async function exportAllLocalData(): Promise<string> {
     listLocalPersonalEntries(),
     listLocalConsents(),
     listAllOutbox(),
+    listLocalBudgets(),
+    listLocalRecurringRules(),
+    listLocalMerchantRules(),
+    listLocalBalanceLinks(),
   ]);
   return JSON.stringify(
     {
@@ -835,6 +1224,10 @@ export async function exportAllLocalData(): Promise<string> {
       ledger,
       personalSpaces: spaces,
       personalEntries: personal,
+      budgets,
+      recurringRules,
+      merchantRules,
+      balanceLinks,
       consents,
       outbox,
     },
@@ -849,6 +1242,10 @@ export async function deleteAndAnonymizeLocalData(): Promise<void> {
     await db.execAsync(`
       DELETE FROM local_personal_entries;
       DELETE FROM local_personal_spaces;
+      DELETE FROM local_budgets;
+      DELETE FROM local_merchant_rules;
+      DELETE FROM local_balance_links;
+      UPDATE local_recurring_rules SET active = 0;
       DELETE FROM local_consent_records;
       DELETE FROM local_friends;
       UPDATE local_group_members SET display_name = 'Deleted user', user_id = NULL WHERE role = 'owner';
