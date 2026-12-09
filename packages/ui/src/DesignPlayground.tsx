@@ -4,14 +4,16 @@ import { Wallet } from 'lucide-react-native';
 import { tokens, type ThemeMode } from './theme/tokens';
 import { useTheme } from './theme/ThemeProvider';
 import { Amount } from './components/Amount';
-import { Avatar } from './components/Avatar';
+import { Avatar, AvatarStack } from './components/Avatar';
 import { BottomSheet } from './components/BottomSheet';
+import { BudgetRing } from './components/BudgetRing';
 import { Button } from './components/Button';
 import { Card } from './components/Card';
 import { Chip } from './components/Chip';
 import { EmptyState } from './components/EmptyState';
 import { Input } from './components/Input';
 import { ListItem } from './components/ListItem';
+import { ProgressBar } from './components/ProgressBar';
 import { Toggle } from './components/Toggle';
 
 export function DesignPlayground({ onClose }: { onClose: () => void }) {
@@ -77,18 +79,35 @@ export function DesignPlayground({ onClose }: { onClose: () => void }) {
             icon={<Wallet color={colors.onPrimary} size={18} />}
             onPress={() => setSheetOpen(true)}
           />
-          <Button label="Secondary Button" variant="secondary" onPress={() => {}} />
+          <Button label="Outline Secondary Button" variant="secondary" onPress={() => {}} />
+          <Button label="Tertiary Text Button" variant="ghost" onPress={() => {}} />
+          <Button
+            label="Disabled Action"
+            disabled
+            disabledReason="Enter an amount above 0.00 to enable"
+            onPress={() => {}}
+          />
+          <View style={styles.chipRow}>
+            <BudgetRing ratio={0.68} />
+            <View style={{ flex: 1, gap: tokens.spacing.sm }}>
+              <Text style={[styles.caption, { color: colors.text }]}>Budget Ring & Category Bars</Text>
+              <ProgressBar ratio={0.45} />
+              <ProgressBar ratio={0.85} />
+              <ProgressBar ratio={1.0} />
+            </View>
+          </View>
+          <AvatarStack names={['You', 'Alex', 'Maya', 'Sam', 'Kai']} />
           <ListItem
             title="Alex Rivera"
             subtitle="Settled dinner"
             left={<Avatar name="Alex Rivera" />}
-            right={<Amount amountMinor={1850} currency="USD" direction="owed" />}
+            right={<Amount amountMinor={1850} currency="CAD" direction="owed" />}
           />
           <ListItem
             title="Sam Chen"
             subtitle="Coffee split"
             left={<Avatar name="Sam Chen" />}
-            right={<Amount amountMinor={625} currency="USD" direction="owe" />}
+            right={<Amount amountMinor={625} currency="CAD" direction="owe" />}
           />
           <Input
             label="Amount"
@@ -97,8 +116,8 @@ export function DesignPlayground({ onClose }: { onClose: () => void }) {
             keyboardType="decimal-pad"
           />
           <Toggle
-            label="Auto-capture allowlist"
-            description="Only read allowlisted wallet apps"
+            label="Apps to watch"
+            description="Only read chosen wallet and bank apps"
             value={sampleToggle}
             onValueChange={setSampleToggle}
           />

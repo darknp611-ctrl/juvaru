@@ -24,8 +24,8 @@ export function Chip({ label, selected = false, onPress, testID }: ChipProps) {
       style={({ pressed }) => [
         styles.chip,
         {
-          backgroundColor: selected ? colors.primarySoft : colors.surface,
-          borderColor: selected ? colors.primary : colors.border,
+          backgroundColor: selected ? colors.naples : colors.surface,
+          borderColor: selected ? colors.ochre : colors.border,
           opacity: pressed ? 0.85 : 1,
         },
       ]}
@@ -33,7 +33,7 @@ export function Chip({ label, selected = false, onPress, testID }: ChipProps) {
       <Text
         style={[
           styles.label,
-          { color: selected ? colors.primary : colors.text },
+          { color: selected ? colors.onNaples : colors.text },
         ]}
       >
         {label}
@@ -48,7 +48,7 @@ const styles = StyleSheet.create({
     paddingHorizontal: tokens.spacing.lg,
     paddingVertical: tokens.spacing.sm,
     borderRadius: tokens.radius.lg,
-    borderWidth: 1,
+    borderWidth: 1.5,
     alignItems: 'center',
     justifyContent: 'center',
   },
