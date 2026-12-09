@@ -4,10 +4,12 @@ import android.app.NotificationManager
 import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
+import android.provider.Settings
 import androidx.core.app.NotificationCompat
 import androidx.core.app.RemoteInput
 import com.juvaru.capture.core.CaptureStore
 import com.juvaru.capture.core.UserDecision
+import java.util.Locale
 
 class JuvaruQuickActionReceiver : BroadcastReceiver() {
 
@@ -41,22 +43,13 @@ class JuvaruQuickActionReceiver : BroadcastReceiver() {
           ?.trim()
           .orEmpty()
         val targets = store.listRoutingTargets()
-        val matched = CaptureStore.matchRoutingTarget(reply, targets)
-        if (matched != null) {
-          val updated = store.routeCaptureHeadless(
-            captureId = captureId,
-            decision = UserDecision.SHARED,
-            targetType = matched.kind,
-            targetId = matched.id,
-            targetName = matched.name,
-            participantIds = matched.participantIds
-          )
-          CaptureEventBridge.emit(captureId)
-          if (notifId != 0 && updated != null) {
-            val amt = "%.2f %s".format(updated.amountMinor / 100.0, updated.currency)
-            postConfirmation(appCtx, manager, notifId, "Split $amt (${updated.merchant}) -> ${matched.name}")
-          }
-        } else if (reply.equals("Personal", ignoreCase = true)) {
+        val cleanReply = reply.removePrefix("Group:").removePrefix("Person:").trim()
+        val exactMatch = if (cleanReply.isNotEmpty()) {
+          targets.firstOrNull { it.name.trim().equals(cleanReply, ignoreCase = true) }
+        } else null
+        val matches = if (exactMatch != null) listOf(exactMatch) else CaptureStore.findMatchingTargets(reply, targets)
+
+        if (cleanReply.equals("Personal", ignoreCase = true)) {
           val updated = store.routeCaptureHeadless(
             captureId = captureId,
             decision = UserDecision.PERSONAL,
@@ -70,12 +63,59 @@ class JuvaruQuickActionReceiver : BroadcastReceiver() {
             val amt = "%.2f %s".format(updated.amountMinor / 100.0, updated.currency)
             postConfirmation(appCtx, manager, notifId, "Saved $amt (${updated.merchant}) to Personal")
           }
-        } else {
-          // If typed target wasn't matched or targets list was empty, mark SHARED and let user open Inbox.
-          store.updateDecision(captureId, UserDecision.SHARED)
+        } else if (matches.size == 1 && cleanReply.isNotEmpty()) {
+          val matched = matches.first()
+          val updated = store.routeCaptureHeadless(
+            captureId = captureId,
+            decision = UserDecision.SHARED,
+            targetType = matched.kind,
+            targetId = matched.id,
+            targetName = matched.name,
+            participantIds = matched.participantIds
+          )
           CaptureEventBridge.emit(captureId)
-          if (notifId != 0) {
-            postConfirmation(appCtx, manager, notifId, "Marked to share — tap Juvaru to confirm split")
+          if (notifId != 0 && updated != null) {
+            val amt = "%.2f %s".format(updated.amountMinor / 100.0, updated.currency)
+            postConfirmation(appCtx, manager, notifId, "Split $amt (${updated.merchant}) -> ${matched.name}")
+          }
+        } else {
+          val record = store.findCaptureById(captureId)
+          val filteredChoices = matches
+            .take(5)
+            .map { "${if (it.kind == "group") "Group" else "Person"}: ${it.name}" as CharSequence }
+            .toTypedArray()
+          if (record != null) {
+            val prompt = when {
+              matches.size > 1 && cleanReply.isNotEmpty() ->
+                "Matches for \"$cleanReply\": pick ${matches.take(5).joinToString(", ") { it.name }}"
+              cleanReply.isNotEmpty() ->
+                "No group/person named \"$cleanReply\" — pick or search again"
+              else ->
+                "Pick Personal, Group, or Person:"
+            }
+            JuvaruNotificationListenerService.postQuickActionPrompt(
+              context = appCtx,
+              record = record,
+              store = store,
+              customChoices = if (filteredChoices.isNotEmpty()) filteredChoices else null,
+              customPromptText = prompt
+            )
+            if (Settings.canDrawOverlays(appCtx)) {
+              val popupIntent = Intent(appCtx, CaptureQuickPopupActivity::class.java).apply {
+                putExtra(EXTRA_CAPTURE_ID, captureId)
+                putExtra(CaptureQuickPopupActivity.EXTRA_INITIAL_QUERY, cleanReply)
+                addFlags(
+                  Intent.FLAG_ACTIVITY_NEW_TASK or
+                    Intent.FLAG_ACTIVITY_CLEAR_TOP or
+                    Intent.FLAG_ACTIVITY_SINGLE_TOP
+                )
+              }
+              try {
+                appCtx.startActivity(popupIntent)
+              } catch (_: Exception) {
+                // Notification shade chips already updated above.
+              }
+            }
           }
         }
       }

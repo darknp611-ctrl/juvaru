@@ -198,7 +198,9 @@ class JuvaruNotificationListenerService : NotificationListenerService() {
     fun postQuickActionPrompt(
       context: Context,
       record: CaptureRecord,
-      store: CaptureStore = CaptureStore(context)
+      store: CaptureStore = CaptureStore(context),
+      customChoices: Array<CharSequence>? = null,
+      customPromptText: String? = null
     ) {
       val manager = context.getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
       if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
@@ -229,9 +231,9 @@ class JuvaruNotificationListenerService : NotificationListenerService() {
       )
 
       val targets = store.listRoutingTargets()
-      val choices = targets
-        .take(5)
-        .map { "${if (it.kind == "group") "Group" else "Person"}: ${it.name}" as CharSequence }
+      val topGroups = CaptureStore.topMostUsedGroups(targets, limit = 2)
+      val choices = customChoices ?: topGroups
+        .map { "Group: ${it.name}" as CharSequence }
         .toTypedArray()
 
       val splitShadeIntent = Intent(context, JuvaruQuickActionReceiver::class.java).apply {
@@ -249,14 +251,14 @@ class JuvaruNotificationListenerService : NotificationListenerService() {
       )
 
       val remoteInput = RemoteInput.Builder(JuvaruQuickActionReceiver.EXTRA_ROUTE_INPUT)
-        .setLabel(if (choices.isNotEmpty()) "Pick group or friend" else "Type Personal or Group")
+        .setLabel("Type letter or name (e.g. M)")
         .setChoices(if (choices.isNotEmpty()) choices else arrayOf("Personal"))
         .setAllowFreeFormInput(true)
         .build()
 
       val splitAction = NotificationCompat.Action.Builder(
         0,
-        if (choices.isNotEmpty()) "Split / Group" else "Quick Route",
+        if (targets.isNotEmpty()) "Split/Group" else "Quick Route",
         splitShadePending
       )
         .addRemoteInput(remoteInput)
@@ -298,10 +300,10 @@ class JuvaruNotificationListenerService : NotificationListenerService() {
       } else {
         "Paid $amountFormatted at ${record.merchant}"
       }
-      val targetsPreview = if (targets.isNotEmpty()) {
-        "Pick Personal or ${targets.take(3).joinToString(", ") { it.name }} right here"
+      val targetsPreview = customPromptText ?: if (topGroups.isNotEmpty()) {
+        "Top groups: ${topGroups.joinToString(", ") { it.name }} (or tap Split/Group to search)"
       } else {
-        "Tap Personal or Choose Group/Person in notification bar"
+        "Tap Personal or Split/Group to pick where to save"
       }
 
       val builder = NotificationCompat.Builder(context, INSTANT_CHANNEL_ID)

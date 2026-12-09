@@ -156,6 +156,7 @@ class CaptureStore(context: Context) : SQLiteOpenHelper(
 
   fun listRoutingTargets(): List<RoutingTarget> {
     val raw = prefs.getString(KEY_ROUTING_TARGETS, null) ?: return emptyList()
+    val headlessCounts = getTargetUsageCounts()
     return try {
       val arr = JSONArray(raw)
       val out = mutableListOf<RoutingTarget>()
@@ -175,9 +176,42 @@ class CaptureStore(context: Context) : SQLiteOpenHelper(
           )
         )
       }
-      out
+      out.withIndex()
+        .sortedWith(
+          compareByDescending<IndexedValue<RoutingTarget>> { headlessCounts[it.value.id] ?: 0 }
+            .thenBy { it.index }
+        )
+        .map { it.value }
     } catch (_: Exception) {
       emptyList()
+    }
+  }
+
+  private fun getTargetUsageCounts(): Map<String, Int> {
+    val raw = prefs.getString(KEY_TARGET_USAGE, null) ?: return emptyMap()
+    return try {
+      val obj = JSONObject(raw)
+      val map = mutableMapOf<String, Int>()
+      val keys = obj.keys()
+      while (keys.hasNext()) {
+        val k = keys.next()
+        map[k] = obj.optInt(k, 0)
+      }
+      map
+    } catch (_: Exception) {
+      emptyMap()
+    }
+  }
+
+  private fun bumpTargetUsage(targetId: String?) {
+    if (targetId.isNullOrBlank()) return
+    try {
+      val raw = prefs.getString(KEY_TARGET_USAGE, null)
+      val obj = if (raw.isNullOrBlank()) JSONObject() else JSONObject(raw)
+      obj.put(targetId, obj.optInt(targetId, 0) + 1)
+      prefs.edit().putString(KEY_TARGET_USAGE, obj.toString()).apply()
+    } catch (_: Exception) {
+      // Ignore usage counter persistence error.
     }
   }
 
@@ -217,6 +251,7 @@ class CaptureStore(context: Context) : SQLiteOpenHelper(
       put("created_at_ms", System.currentTimeMillis())
     }
     db.insertWithOnConflict(TABLE_ROUTE_QUEUE, null, values, SQLiteDatabase.CONFLICT_REPLACE)
+    bumpTargetUsage(targetId)
     return capture.copy(decision = decision)
   }
 
@@ -499,6 +534,26 @@ class CaptureStore(context: Context) : SQLiteOpenHelper(
     private const val KEY_USER_ALLOWLIST_SET = "user_allowlist_set"
     private const val KEY_FALLBACK_CURRENCY = "fallback_currency"
     private const val KEY_ROUTING_TARGETS = "routing_targets_json"
+    private const val KEY_TARGET_USAGE = "target_usage_json"
+
+    fun topMostUsedGroups(targets: List<RoutingTarget>, limit: Int = 2): List<RoutingTarget> {
+      return targets.filter { it.kind == "group" }.take(limit)
+    }
+
+    fun findMatchingTargets(query: String, targets: List<RoutingTarget>): List<RoutingTarget> {
+      val clean = query.trim()
+        .removePrefix("Group:")
+        .removePrefix("Person:")
+        .trim()
+        .lowercase(Locale.US)
+      if (clean.isEmpty()) return targets
+      val starts = targets.filter { it.name.trim().lowercase(Locale.US).startsWith(clean) }
+      val contains = targets.filter {
+        val lower = it.name.trim().lowercase(Locale.US)
+        !lower.startsWith(clean) && (lower.contains(clean) || clean.contains(lower))
+      }
+      return (starts + contains).distinctBy { it.id }
+    }
 
     fun matchRoutingTarget(query: String, targets: List<RoutingTarget>): RoutingTarget? {
       val clean = query.trim()
@@ -508,7 +563,7 @@ class CaptureStore(context: Context) : SQLiteOpenHelper(
         .lowercase(Locale.US)
       if (clean.isEmpty()) return null
       return targets.firstOrNull { it.name.trim().lowercase(Locale.US) == clean }
-        ?: targets.firstOrNull { clean.contains(it.name.trim().lowercase(Locale.US)) || it.name.trim().lowercase(Locale.US).contains(clean) }
+        ?: findMatchingTargets(query, targets).firstOrNull()
     }
   }
 }

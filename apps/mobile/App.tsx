@@ -255,18 +255,33 @@ function JuvaruAppShell() {
       juvaruCapture.setDigestModeEnabled(digestSettings.enabled);
       juvaruCapture.setFallbackCurrency(homeCurrency);
       juvaruCapture.setAllowlist(allowlist);
+      const groupUsage = new Map<string, number>();
+      const friendUsage = new Map<string, number>();
+      for (const entry of ledgerEntries) {
+        if (entry.kind === 'DELETE') continue;
+        if (entry.groupId) {
+          groupUsage.set(entry.groupId, (groupUsage.get(entry.groupId) ?? 0) + 1);
+        }
+        if (entry.friendLinkId) {
+          friendUsage.set(entry.friendLinkId, (friendUsage.get(entry.friendLinkId) ?? 0) + 1);
+        }
+      }
+      const sortedGroups = [...groups]
+        .filter((g) => !g.archivedAt)
+        .sort((a, b) => (groupUsage.get(b.id) ?? 0) - (groupUsage.get(a.id) ?? 0));
+      const sortedFriends = [...friends].sort(
+        (a, b) => (friendUsage.get(b.id) ?? 0) - (friendUsage.get(a.id) ?? 0)
+      );
       const routingTargets = [
-        ...groups
-          .filter((g) => !g.archivedAt)
-          .map((g) => ({
-            id: g.id,
-            name: g.name,
-            kind: 'group' as const,
-            participantIds: groupMembers
-              .filter((m) => m.groupId === g.id)
-              .map((m) => m.userId ?? m.id),
-          })),
-        ...friends.map((f) => ({
+        ...sortedGroups.map((g) => ({
+          id: g.id,
+          name: g.name,
+          kind: 'group' as const,
+          participantIds: groupMembers
+            .filter((m) => m.groupId === g.id)
+            .map((m) => m.userId ?? m.id),
+        })),
+        ...sortedFriends.map((f) => ({
           id: f.id,
           name: f.displayName,
           kind: 'friend' as const,

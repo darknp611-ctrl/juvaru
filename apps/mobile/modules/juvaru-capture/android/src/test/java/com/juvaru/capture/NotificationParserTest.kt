@@ -222,5 +222,17 @@ class NotificationParserTest {
       listOf(RoutingTarget("f1", "Sam", "friend", listOf("me", "f1")))
     )
     assertEquals("f1", matchedPerson?.id)
+
+    val multiTargets = listOf(
+      RoutingTarget("g1", "Homs", "group", listOf("me", "u1")),
+      RoutingTarget("g2", "Montreal Trip", "group", listOf("me", "u2")),
+      RoutingTarget("g3", "Mexico 2026", "group", listOf("me", "u3")),
+      RoutingTarget("f1", "Maya", "friend", listOf("me", "f1"))
+    )
+    val topTwoGroups = CaptureStore.topMostUsedGroups(multiTargets, limit = 2)
+    assertEquals(listOf("g1", "g2"), topTwoGroups.map { it.id })
+
+    val letterM = CaptureStore.findMatchingTargets("m", multiTargets)
+    assertEquals(listOf("Montreal Trip", "Mexico 2026", "Maya", "Homs"), letterM.map { it.name })
   }
 }
