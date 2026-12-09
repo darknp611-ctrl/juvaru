@@ -11,6 +11,8 @@ tags:
 - assertVisible:
     id: "groups-screen"
 - tapOn:
+    id: "groups-fab-btn"
+- tapOn:
     id: "group-name-input"
 - inputText: "Montreal Trip"
 - hideKeyboard

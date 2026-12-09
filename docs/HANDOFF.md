@@ -1,10 +1,12 @@
 # Handoff
-- **Branch:** `phase/1-instant-capture-currency` (notification top-2 groups + `"M"` suggestion upgrade installed on `R3CXB03JJ0F`; Phase 2 design preview ready for choice).
-- **Implemented:**
-  - Notification & popup upgrade: pre-selects ONLY top 2 most-used groups (`CaptureStore.topMostUsedGroups(limit=2)` sorted by ledger + headless usage frequency), `Split/Group` inline `RemoteInput` matching (`findMatchingTargets` updates notification pills & opens live-filtered `CaptureQuickPopupActivity` with search box when 2+ or 0 matches).
-  - Verified after final edit: `npm run lint`, `npm run typecheck`, `npm run test` (`11 files / 40 tests`), `:juvaru-capture:testDebugUnitTest` (`7/7`), `:app:assembleDebug`, and APK install + notification verification on `R3CXB03JJ0F` (`Top groups: SNA, Homs (or tap Split/Group to search)`).
-  - Phase 2 preparation (no Phase 2 code written yet): `docs/PHASE2_WIREFRAMES.html` created with Palette Option A & Option B (Light + Dark) and all 9 screen wireframes.
+- **Branch:** `phase/2-ui-redesign` (branched from `phase/1-instant-capture-currency` `06895fc`; Phase 2 APK installed on `R3CXB03JJ0F`, awaiting human visual/device confirmation).
+- **Implemented (Phase 2 — 4-Color Redesign & UX Fixes 1–9):**
+  - 4-color token system (`design/tokens.json` → `packages/ui/src/theme/tokens.ts`) & updated [docs/PHASE2_WIREFRAMES.html](file:///C:/Users/dppar/Downloads/Project%20Juvaru/docs/PHASE2_WIREFRAMES.html): Deep Slate Green, Naples Yellow, Eugenia Red, Yellow Ochre (Light & Dark).
+  - UI Kit (`packages/ui`): `Button` hierarchy (primary solid / secondary outline / ghost text / `disabledReason` + spring press/haptic), `Avatar` + `AvatarStack`, `BudgetRing`, `ProgressBar`, `FloatingActionButton`, `SwipeableItemCard`, `EmptyState`, extended `DesignPlayground`.
+  - Screens (`apps/mobile`): `HomeScreen` (balance hero, swipeable Item Box, pull-to-refresh, removed theme chips & refresh button), `FriendsScreen` + `MyIdScreen` (`+` FAB sheet + QR/handle), `GroupsScreen` (avatar stacks, balance chips, `+` FAB sheet with friend/placeholder picker), `PersonalSpacesScreen` (month switcher, `BudgetRing`, entries first, `+` FAB sheet, category progress bars, 1-tap Charts), `SettingsScreen` (plain-language `Sync status`, `Apps to watch`, `Daily summary`, Debug-only collapsed `Developer` card), plain EN/FR `i18n`, locale-defaulted `localDb.ts`.
+- **Verified:** `npm run lint`, `npm run typecheck`, `npm run test` (`11 files / 40 tests`), `:app:assembleDebug`, installed on `R3CXB03JJ0F`, and Maestro on `juvaru_test` (`capture_smoke`, `theme_smoke`, `phase2_my_id_smoke`, `phase1_navigation_smoke`, `phase1_splits_and_ledger` passed; `phase2_budgets_recurring` passed Personal budgets + FAB + over-budget before emulator stopped).
 - **Exact Commands:**
-  - `npm run lint; npm run typecheck; npm run test`
+  - `npm run design:build; npm run lint; npm run typecheck; npm run test`
   - `cd apps/mobile/android && .\gradlew.bat :juvaru-capture:testDebugUnitTest :app:assembleDebug --no-daemon`
-- **Human To-Do:** Choose **Palette Option A or B** (and confirm wireframes in `docs/PHASE2_WIREFRAMES.html`), and run your real Samsung Wallet + phone restart test when ready to green-light Phase 2 coding.
+  - `powershell -ExecutionPolicy Bypass -File ".\scripts\e2e.ps1" -AvdName juvaru_test -FlowsPath ".maestro\theme_smoke.yaml"`
+- **Human To-Do:** Follow **WHAT I NEED TO TEST** on `R3CXB03JJ0F` to inspect the 4-color UI, swipeable Item Box, `+` sheets, My ID/QR, Personal ring/month switcher, and remaining notification/real-payment tests before Phase 3.

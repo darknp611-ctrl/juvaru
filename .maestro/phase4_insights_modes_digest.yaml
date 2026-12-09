@@ -11,10 +11,8 @@ tags:
     id: "nav-tab-personal"
 - assertVisible:
     id: "personal-spaces-screen"
-- scrollUntilVisible:
-    element:
-      id: "personal-amount-input"
-    direction: DOWN
+- tapOn:
+    id: "personal-fab-btn"
 - tapOn:
     id: "personal-amount-input"
 - inputText: "15.00"
@@ -80,6 +78,8 @@ tags:
 - assertVisible:
     id: "groups-screen"
 - tapOn:
+    id: "groups-fab-btn"
+- tapOn:
     id: "group-name-input"
 - inputText: "Paris Trip"
 - hideKeyboard
@@ -130,7 +130,7 @@ tags:
     element:
       id: "settings-digest-status"
     direction: DOWN
-- assertVisible: ".*Daily Digest ON.*"
+- assertVisible: ".*Daily summary ON.*"
 - tapOn:
     id: "nav-tab-home"
 - assertVisible:

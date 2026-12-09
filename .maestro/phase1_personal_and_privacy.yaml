@@ -10,10 +10,8 @@ tags:
     id: "nav-tab-personal"
 - assertVisible:
     id: "personal-spaces-screen"
-- scrollUntilVisible:
-    element:
-      id: "personal-amount-input"
-    direction: DOWN
+- tapOn:
+    id: "personal-fab-btn"
 - tapOn:
     id: "personal-amount-input"
 - inputText: "12.50"

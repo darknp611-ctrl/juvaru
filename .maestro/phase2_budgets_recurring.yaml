@@ -28,13 +28,11 @@ tags:
 - scrollUntilVisible:
     element:
       id: "budget-item-0"
-    direction: DOWN
+    direction: UP
 - assertVisible:
     id: "budget-item-0"
-- scrollUntilVisible:
-    element:
-      id: "personal-amount-input"
-    direction: UP
+- tapOn:
+    id: "personal-fab-btn"
 - tapOn:
     id: "personal-amount-input"
 - inputText: "25.00"
@@ -59,7 +57,7 @@ tags:
     element:
       id: "budget-over-badge-0"
     direction: DOWN
-- assertVisible: "Over budget"
+- assertVisible: ".*Over budget.*"
 - scrollUntilVisible:
     element:
       id: "carry-forward-item-0"
@@ -76,6 +74,8 @@ tags:
     id: "nav-tab-groups"
 - assertVisible:
     id: "groups-screen"
+- tapOn:
+    id: "groups-fab-btn"
 - tapOn:
     id: "group-name-input"
 - inputText: "Euro Trip"

@@ -1,0 +1,40 @@
+appId: com.juvaru.app
+tags:
+  - smoke
+  - phase2
+---
+- launchApp:
+    clearState: true
+- assertVisible:
+    id: "juvaru-home-screen"
+- assertVisible:
+    id: "home-owed-badge"
+- assertVisible:
+    id: "home-owe-badge"
+- tapOn:
+    id: "nav-tab-friends"
+- assertVisible:
+    id: "friends-screen"
+- tapOn:
+    id: "friends-my-id-btn"
+- assertVisible:
+    id: "my-id-screen"
+- assertVisible:
+    id: "my-id-handle"
+- tapOn:
+    id: "screen-back-btn"
+- tapOn:
+    id: "friends-fab-btn"
+- tapOn:
+    id: "friend-name-input"
+- inputText: "Jordan"
+- hideKeyboard
+- tapOn:
+    id: "add-friend-btn"
+- assertVisible: "Jordan"
+- tapOn:
+    id: "nav-tab-personal"
+- assertVisible:
+    id: "personal-month-label"
+- assertVisible:
+    id: "personal-budget-ring"
