@@ -256,7 +256,7 @@ class JuvaruNotificationListenerService : NotificationListenerService() {
 
       val splitAction = NotificationCompat.Action.Builder(
         0,
-        if (choices.isNotEmpty()) "Choose Group / Person" else "Quick Route",
+        if (choices.isNotEmpty()) "Split / Group" else "Quick Route",
         splitShadePending
       )
         .addRemoteInput(remoteInput)
@@ -316,6 +316,7 @@ class JuvaruNotificationListenerService : NotificationListenerService() {
         .setCategory(NotificationCompat.CATEGORY_MESSAGE)
         .setPriority(NotificationCompat.PRIORITY_MAX)
         .setDefaults(NotificationCompat.DEFAULT_ALL)
+        .setGroup("juvaru_instant_${record.id}")
         .setAutoCancel(true)
         .setContentIntent(choosePending)
         .addAction(splitAction)
@@ -324,6 +325,7 @@ class JuvaruNotificationListenerService : NotificationListenerService() {
         .extend(wearExtender)
 
       try {
+        manager.cancel(DIGEST_NOTIF_ID)
         manager.notify(notifId, builder.build())
       } catch (_: SecurityException) {
         // POST_NOTIFICATIONS runtime permission may not be granted yet; Pending Inbox still has the capture.
