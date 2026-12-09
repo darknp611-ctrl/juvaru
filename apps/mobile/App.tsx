@@ -87,6 +87,7 @@ import { FriendsScreen } from './src/screens/FriendsScreen';
 import { GroupsScreen } from './src/screens/GroupsScreen';
 import { HomeScreen } from './src/screens/HomeScreen';
 import { InsightsScreen } from './src/screens/InsightsScreen';
+import { MyIdScreen } from './src/screens/MyIdScreen';
 import { PersonalSpacesScreen } from './src/screens/PersonalSpacesScreen';
 import { SettingsScreen } from './src/screens/SettingsScreen';
 import { SettleUpScreen } from './src/screens/SettleUpScreen';
@@ -630,6 +631,22 @@ function JuvaruAppShell() {
     }
     if (currentRoute.name === 'insights') {
       return <InsightsScreen data={data} onBack={goBack} />;
+    }
+    if (currentRoute.name === 'myId') {
+      return (
+        <MyIdScreen
+          data={data}
+          onQuickAddFriend={async (displayName, email) => {
+            await createLocalFriend({
+              ownerUserId: data.currentUserId,
+              displayName,
+              placeholderEmail: email,
+            });
+            await refreshAll();
+          }}
+          onBack={goBack}
+        />
+      );
     }
     if (currentRoute.name === 'addExpense') {
       return (

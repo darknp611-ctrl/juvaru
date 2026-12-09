@@ -183,7 +183,12 @@ export function SettleUpScreen({
 
         <Button
           label="Record Settlement"
-          disabled={busy}
+          disabled={busy || (parseMajorToMinor(amountText) ?? 0) <= 0 || fromId === toId}
+          disabledReason={
+            fromId === toId
+              ? 'Payer and recipient must be different people'
+              : 'Enter a positive settlement amount'
+          }
           testID="save-settlement-btn"
           onPress={() => void handleSave()}
         />

@@ -26,6 +26,7 @@ export type Route =
   | { name: 'captureOnboarding' }
   | { name: 'captureHealth' }
   | { name: 'insights' }
+  | { name: 'myId' }
   | { name: 'playground' }
   | {
       name: 'addExpense';

@@ -113,6 +113,7 @@ export function AuthScreen({ authEmail, onAuthChanged, onBack }: AuthScreenProps
               <Button
                 label="Sign In"
                 disabled={busy || !email.trim() || password.length < 6}
+                disabledReason="Enter your email and a password of at least 6 characters"
                 testID="auth-signin-btn"
                 onPress={() => void handleSignIn()}
               />
@@ -120,6 +121,7 @@ export function AuthScreen({ authEmail, onAuthChanged, onBack }: AuthScreenProps
                 label="Create Account"
                 variant="secondary"
                 disabled={busy || !email.trim() || password.length < 6}
+                disabledReason="Enter an email and password (min 6 characters)"
                 testID="auth-signup-btn"
                 onPress={() => void handleSignUp()}
               />

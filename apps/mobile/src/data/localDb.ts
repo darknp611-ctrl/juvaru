@@ -650,7 +650,7 @@ export async function claimLocalFriend(friendId: string, claimedEmail: string): 
 
 export async function getOrCreateDefaultPersonalSpace(
   ownerUserId: string,
-  defaultCurrency = 'USD'
+  defaultCurrency: string = detectDeviceDefaultCurrency()
 ): Promise<LocalPersonalSpace> {
   const db = await getLocalDb();
   const existing = await db.getAllAsync<{

@@ -742,7 +742,8 @@ export function AddExpenseScreen({
 
         <Button
           label={editTarget ? 'Save Revision' : 'Save Expense'}
-          disabled={busy}
+          disabled={busy || Boolean(splitComputation.error)}
+          disabledReason={splitComputation.error ?? undefined}
           testID="save-expense-btn"
           onPress={() => void handleSave()}
         />

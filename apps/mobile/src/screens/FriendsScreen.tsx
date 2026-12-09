@@ -1,27 +1,30 @@
 import React, { useState } from 'react';
 import { ScrollView, StyleSheet, Text, View } from 'react-native';
-import { UserPlus } from 'lucide-react-native';
+import { QrCode, UserPlus } from 'lucide-react-native';
 import { computeConvertedNetBalances, resolveEffectiveExpenses } from '@juvaru/core';
 import {
   Amount,
   Avatar,
+  BottomSheet,
   Button,
   Card,
   EmptyState,
+  FloatingActionButton,
   Input,
   ListItem,
   tokens,
   useTheme,
 } from '@juvaru/ui';
 import { ScreenHeader } from '../components/ScreenHeader';
+import { t } from '../i18n';
 import type { AppDataSnapshot, Route } from '../types/navigation';
 
 export interface FriendsScreenProps {
   data: AppDataSnapshot;
   selectedFriendId: string | null;
   onSelectFriend: (friendId: string | null) => void;
-  onAddFriend: (displayName: string, placeholderEmail: string | null) => Promise<void>;
-  onClaimFriend: (friendId: string, email: string) => Promise<void>;
+  onAddFriend: (displayName: string, placeholderEmail?: string) => Promise<void>;
+  onClaimFriend: (friendId: string, claimedEmail: string) => Promise<void>;
   onNavigate: (route: Route) => void;
 }
 
@@ -34,6 +37,7 @@ export function FriendsScreen({
   onNavigate,
 }: FriendsScreenProps) {
   const { colors } = useTheme();
+  const [sheetOpen, setSheetOpen] = useState(false);
   const [name, setName] = useState('');
   const [email, setEmail] = useState('');
   const [claimEmail, setClaimEmail] = useState('');
@@ -45,9 +49,10 @@ export function FriendsScreen({
     if (!name.trim()) return;
     setBusy(true);
     try {
-      await onAddFriend(name.trim(), email.trim() || null);
+      await onAddFriend(name.trim(), email.trim() || undefined);
       setName('');
       setEmail('');
+      setSheetOpen(false);
     } finally {
       setBusy(false);
     }
@@ -62,7 +67,6 @@ export function FriendsScreen({
     );
     const balances = computeConvertedNetBalances(friendEntries, data.homeCurrency);
     const friendBal = balances[selectedFriend.id] ?? 0;
-    // If friend's balance is negative, friend owes us (so we are owed); if positive, we owe friend.
     const myPerspective = -friendBal;
     const resolved = resolveEffectiveExpenses(friendEntries)
       .filter((r) => !r.isDeleted)
@@ -121,37 +125,43 @@ export function FriendsScreen({
           {!selectedFriend.friendUserId ? (
             <Card testID="claim-placeholder-card">
               <Text style={[styles.sectionTitle, { color: colors.text }]}>
-                Claim Placeholder Member
+                Claim Placeholder Account
               </Text>
               <Input
-                label="Friend Email to Claim"
+                label="Friend Email"
                 value={claimEmail}
                 onChangeText={setClaimEmail}
-                placeholder={selectedFriend.placeholderEmail ?? 'friend@example.com'}
+                placeholder="friend@example.com"
                 keyboardType="email-address"
                 autoCapitalize="none"
-                testID="claim-friend-email-input"
+                testID="friend-claim-email-input"
               />
               <Button
-                label="Mark as Claimed"
+                label="Mark Claimed"
                 variant="secondary"
-                testID="claim-friend-btn"
-                onPress={() =>
-                  void onClaimFriend(
-                    selectedFriend.id,
-                    claimEmail.trim() || selectedFriend.placeholderEmail || 'claimed@juvaru.app'
-                  )
-                }
+                disabled={busy || !claimEmail.trim()}
+                disabledReason="Enter the friend's email address first"
+                testID="friend-claim-btn"
+                onPress={async () => {
+                  setBusy(true);
+                  try {
+                    await onClaimFriend(selectedFriend.id, claimEmail);
+                    setClaimEmail('');
+                  } finally {
+                    setBusy(false);
+                  }
+                }}
               />
             </Card>
           ) : null}
 
-          <Card>
-            <Text style={[styles.sectionTitle, { color: colors.text }]}>Shared Ledger</Text>
+          <Card testID="friend-expenses-card">
+            <Text style={[styles.sectionTitle, { color: colors.text }]}>Shared Expenses</Text>
             {resolved.length === 0 ? (
-              <Text style={[styles.muted, { color: colors.textMuted }]}>
-                No expenses with {selectedFriend.displayName} yet.
-              </Text>
+              <EmptyState
+                title="No 1:1 expenses yet"
+                description="Add an expense to start tracking balances together."
+              />
             ) : (
               resolved.map((res, idx) => (
                 <ListItem
@@ -176,77 +186,111 @@ export function FriendsScreen({
   }
 
   return (
-    <ScrollView contentContainerStyle={styles.container} testID="friends-screen">
-      <Text style={[styles.screenTitle, { color: colors.text }]}>Friends</Text>
-
-      <Card testID="add-friend-card">
-        <Text style={[styles.sectionTitle, { color: colors.text }]}>Add Friend or Placeholder</Text>
-        <Input
-          label="Name"
-          value={name}
-          onChangeText={setName}
-          placeholder="e.g. Jordan"
-          testID="friend-name-input"
-        />
-        <Input
-          label="Email (optional for placeholder)"
-          value={email}
-          onChangeText={setEmail}
-          placeholder="jordan@example.com"
-          keyboardType="email-address"
-          autoCapitalize="none"
-          testID="friend-email-input"
-        />
-        <Button
-          label="Add Friend"
-          disabled={busy || !name.trim()}
-          icon={<UserPlus color={colors.onPrimary} size={18} />}
-          testID="add-friend-btn"
-          onPress={() => void handleAdd()}
-        />
-      </Card>
-
-      {data.friends.length === 0 ? (
-        <Card>
-          <EmptyState
-            title="No friends added yet"
-            description="Add a friend (even without an account) to track 1:1 expenses."
-            testID="friends-empty-state"
+    <View style={styles.root}>
+      <ScrollView contentContainerStyle={styles.listContainer} testID="friends-screen">
+        <View style={styles.topHeaderRow}>
+          <Text style={[styles.screenTitle, { color: colors.text }]}>
+            {t(data.locale, 'navFriends')}
+          </Text>
+          <Button
+            label={t(data.locale, 'myIdTitle')}
+            variant="ghost"
+            icon={<QrCode color={colors.primary} size={18} />}
+            testID="friends-my-id-btn"
+            onPress={() => onNavigate({ name: 'myId' })}
           />
-        </Card>
-      ) : (
-        <Card testID="friends-list-card">
-          {data.friends.map((f, idx) => {
-            const entries = data.ledgerEntries.filter(
-              (e) =>
-                e.friendLinkId === f.id ||
-                e.splits.some((s) => s.participantId === f.id) ||
-                e.payers.some((p) => p.participantId === f.id)
-            );
-            const friendBal = computeConvertedNetBalances(entries, data.homeCurrency)[f.id] ?? 0;
-            const myPerspective = -friendBal;
-            return (
-              <ListItem
-                key={f.id}
-                title={f.displayName}
-                subtitle={f.friendUserId ? 'Claimed' : 'Placeholder'}
-                left={<Avatar name={f.displayName} />}
-                testID={`friend-item-${idx}`}
-                right={
-                  <Amount
-                    amountMinor={myPerspective}
-                    currency={data.homeCurrency}
-                    direction={myPerspective > 0 ? 'owed' : myPerspective < 0 ? 'owe' : 'neutral'}
-                    label={myPerspective === 0 ? 'settled' : undefined}
-                  />
-                }
-                onPress={() => onSelectFriend(f.id)}
-              />
-            );
-          })}
-        </Card>
-      )}
-    </ScrollView>
+        </View>
+
+        {data.friends.length === 0 ? (
+          <Card>
+            <EmptyState
+              title="No friends added yet"
+              description="Add a friend (even without an account) to track 1:1 expenses."
+              testID="friends-empty-state"
+              action={
+                <Button
+                  label="Add Friend"
+                  icon={<UserPlus color={colors.onPrimary} size={18} />}
+                  testID="friends-empty-add-btn"
+                  onPress={() => setSheetOpen(true)}
+                />
+              }
+            />
+          </Card>
+        ) : (
+          <Card testID="friends-list-card">
+            {data.friends.map((f, idx) => {
+              const entries = data.ledgerEntries.filter(
+                (e) =>
+                  e.friendLinkId === f.id ||
+                  e.splits.some((s) => s.participantId === f.id) ||
+                  e.payers.some((p) => p.participantId === f.id)
+              );
+              const friendBal = computeConvertedNetBalances(entries, data.homeCurrency)[f.id] ?? 0;
+              const myPerspective = -friendBal;
+              return (
+                <ListItem
+                  key={f.id}
+                  title={f.displayName}
+                  subtitle={f.friendUserId ? 'Juvaru account' : 'Invited placeholder'}
+                  left={<Avatar name={f.displayName} />}
+                  testID={`friend-item-${idx}`}
+                  right={
+                    <Amount
+                      amountMinor={myPerspective}
+                      currency={data.homeCurrency}
+                      direction={myPerspective > 0 ? 'owed' : myPerspective < 0 ? 'owe' : 'neutral'}
+                      label={myPerspective === 0 ? 'settled' : undefined}
+                    />
+                  }
+                  onPress={() => onSelectFriend(f.id)}
+                />
+              );
+            })}
+          </Card>
+        )}
+      </ScrollView>
+
+      <FloatingActionButton
+        accessibilityLabel="Add Friend"
+        testID="friends-fab-btn"
+        onPress={() => setSheetOpen(true)}
+      />
+
+      <BottomSheet
+        visible={sheetOpen}
+        title="Add Friend or Placeholder"
+        onClose={() => setSheetOpen(false)}
+        testID="add-friend-sheet"
+      >
+        <View style={styles.sheetStack} testID="add-friend-card">
+          <Input
+            label="Name"
+            value={name}
+            onChangeText={setName}
+            placeholder="e.g. Jordan"
+            testID="friend-name-input"
+          />
+          <Input
+            label="Email (optional for placeholder)"
+            value={email}
+            onChangeText={setEmail}
+            placeholder="jordan@example.com"
+            keyboardType="email-address"
+            autoCapitalize="none"
+            testID="friend-email-input"
+          />
+          <Button
+            label="Add Friend"
+            disabled={busy || !name.trim()}
+            disabledReason={t(data.locale, 'missingFriendNameReason')}
+            icon={<UserPlus color={colors.onPrimary} size={18} />}
+            testID="add-friend-btn"
+            onPress={() => void handleAdd()}
+          />
+        </View>
+      </BottomSheet>
+    </View>
   );
 }
 
@@ -258,6 +302,16 @@ const styles = StyleSheet.create({
     padding: tokens.spacing.lg,
     gap: tokens.spacing.md,
   },
+  listContainer: {
+    padding: tokens.spacing.lg,
+    paddingBottom: tokens.spacing.xxl * 3,
+    gap: tokens.spacing.md,
+  },
+  topHeaderRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+  },
   screenTitle: {
     fontSize: tokens.typography.sizes.display,
     fontWeight: tokens.typography.weights.bold,
@@ -266,9 +320,6 @@ const styles = StyleSheet.create({
     fontSize: tokens.typography.sizes.title,
     fontWeight: tokens.typography.weights.bold,
     marginBottom: tokens.spacing.sm,
-  },
-  muted: {
-    fontSize: tokens.typography.sizes.body,
   },
   balanceRow: {
     flexDirection: 'row',
@@ -282,5 +333,8 @@ const styles = StyleSheet.create({
   },
   flexBtn: {
     flex: 1,
+  },
+  sheetStack: {
+    gap: tokens.spacing.sm,
   },
 });

@@ -1,11 +1,13 @@
 import React, { useState } from 'react';
 import { ScrollView, StyleSheet, Text, View } from 'react-native';
+import { QrCode } from 'lucide-react-native';
 import { DEFAULT_WALLET_ALLOWLIST, SUPPORTED_CURRENCIES } from '@juvaru/core';
 import {
   BottomSheet,
   Button,
   Card,
   Chip,
+  ListItem,
   Toggle,
   tokens,
   useTheme,
@@ -30,7 +32,7 @@ export interface SettingsScreenProps {
 const KNOWN_WALLET_APPS: ReadonlyArray<{ readonly pkg: string; readonly label: string }> = [
   { pkg: 'com.samsung.android.spay', label: 'Samsung Wallet' },
   { pkg: 'com.google.android.apps.walletnfcrel', label: 'Google Wallet' },
-  { pkg: 'com.google.android.gms', label: 'Google Wallet (Play Services pay channel)' },
+  { pkg: 'com.google.android.gms', label: 'Google Wallet (Play Services)' },
   { pkg: 'com.scotiabank.banking', label: 'Scotiabank' },
   { pkg: 'com.rbc.mobile.android', label: 'RBC Mobile' },
   { pkg: 'com.paypal.android.p2pmobile', label: 'PayPal' },
@@ -54,9 +56,10 @@ export function SettingsScreen({
   const [exportPreview, setExportPreview] = useState<string | null>(null);
   const [confirmDelete, setConfirmDelete] = useState(false);
   const [policyVisible, setPolicyVisible] = useState(false);
+  const [devExpanded, setDevExpanded] = useState(false);
   const [statusMsg, setStatusMsg] = useState<string | null>(null);
 
-  const canOpenPlayground = __DEV__ || data.isDebugBuild;
+  const showDeveloperSection = __DEV__ || data.isDebugBuild;
   const themeModes: ThemeMode[] = ['light', 'dark', 'system'];
   const allowSet = new Set(
     data.allowlist.length > 0 ? data.allowlist : Array.from(DEFAULT_WALLET_ALLOWLIST)
@@ -83,14 +86,25 @@ export function SettingsScreen({
       </Text>
 
       <Card testID="settings-account-card">
-        <Text style={[styles.sectionTitle, { color: colors.text }]}>Account & Sync</Text>
-        <Text style={[styles.body, { color: colors.textMuted }]}>
-          {data.authEmail ? `Signed in: ${data.authEmail}` : 'Offline local-first mode'}
+        <Text style={[styles.sectionTitle, { color: colors.text }]}>
+          {t(data.locale, 'syncStatusTitle')}
         </Text>
         <Text style={[styles.body, { color: colors.textMuted }]}>
-          Pending outbox: {data.pendingOutboxCount} | Conflicts: {data.conflictOutboxCount}
+          {data.authEmail ? `Signed in: ${data.authEmail}` : 'Saved on this phone (offline mode)'}
+        </Text>
+        <Text style={[styles.body, { color: colors.textMuted }]}>
+          {data.pendingOutboxCount > 0
+            ? t(data.locale, 'syncWaiting')
+            : t(data.locale, 'syncUpToDate')}
         </Text>
         <View style={styles.btnStack}>
+          <Button
+            label={t(data.locale, 'myIdTitle')}
+            variant="secondary"
+            icon={<QrCode color={colors.primary} size={18} />}
+            testID="settings-my-id-btn"
+            onPress={() => onNavigate({ name: 'myId' })}
+          />
           <Button
             label={data.authEmail ? 'Manage Account' : 'Sign In / Create Account'}
             variant="secondary"
@@ -98,8 +112,8 @@ export function SettingsScreen({
             onPress={() => onNavigate({ name: 'auth' })}
           />
           <Button
-            label="Sync Outbox Now"
-            variant="secondary"
+            label="Sync Now"
+            variant="ghost"
             testID="settings-sync-btn"
             onPress={() => void onSyncNow()}
           />
@@ -107,13 +121,15 @@ export function SettingsScreen({
       </Card>
 
       <Card testID="settings-capture-card">
-        <Text style={[styles.sectionTitle, { color: colors.text }]}>Payment Capture</Text>
+        <Text style={[styles.sectionTitle, { color: colors.text }]}>
+          {t(data.locale, 'appsToWatchTitle')}
+        </Text>
         <Text style={[styles.body, { color: colors.textMuted }]}>
           Notification Access: {data.hasNotificationAccess ? 'ENABLED' : 'DISABLED'}
         </Text>
         <View style={styles.btnStack}>
           <Button
-            label="Capture Privacy & Permissions"
+            label="Capture Setup & Permissions"
             variant="secondary"
             testID="settings-onboarding-btn"
             onPress={() => onNavigate({ name: 'captureOnboarding' })}
@@ -140,21 +156,12 @@ export function SettingsScreen({
             <Toggle
               key={pkg}
               label={pkg}
-              description="Added from notification debug log"
+              description="Added from notification log"
               value={true}
               testID={`settings-custom-allowlist-${idx}`}
               onValueChange={(next) => void onToggleAllowlistPkg(pkg, next)}
             />
           ))}
-          {data.isDebugBuild ? (
-            <Toggle
-              label="Debug Shell Allowlist (adb)"
-              description="Debug builds only"
-              value={data.testPkgAllowed}
-              testID="settings-debug-allowlist-toggle"
-              onValueChange={onToggleTestPkg}
-            />
-          ) : null}
         </View>
       </Card>
 
@@ -171,34 +178,9 @@ export function SettingsScreen({
         />
         <Text style={[styles.body, { color: colors.textMuted }]} testID="settings-digest-status">
           {data.digestSettings.enabled
-            ? `Daily Digest ON (${String(data.digestSettings.hour).padStart(2, '0')}:00 local batch)`
-            : 'Immediate capture prompts + Wear OS quick actions active'}
+            ? `Daily summary ON (${String(data.digestSettings.hour).padStart(2, '0')}:00 local batch)`
+            : 'Immediate capture alerts + quick actions active'}
         </Text>
-      </Card>
-
-      <Card testID="settings-theme-card">
-        <Text style={[styles.sectionTitle, { color: colors.text }]}>Appearance</Text>
-        <View style={styles.chipRow}>
-          {themeModes.map((m) => (
-            <Chip
-              key={m}
-              label={`Theme: ${m}`}
-              selected={mode === m}
-              testID={`settings-theme-${m}`}
-              onPress={() => setMode(m)}
-            />
-          ))}
-        </View>
-        {canOpenPlayground ? (
-          <View style={styles.btnStack}>
-            <Button
-              label="Open Design Playground"
-              variant="secondary"
-              testID="settings-playground-btn"
-              onPress={() => onNavigate({ name: 'playground' })}
-            />
-          </View>
-        ) : null}
       </Card>
 
       <Card testID="settings-currency-card">
@@ -216,6 +198,21 @@ export function SettingsScreen({
               selected={data.homeCurrency === cur}
               testID={`settings-currency-${cur}`}
               onPress={() => void onChangeHomeCurrency(cur)}
+            />
+          ))}
+        </View>
+      </Card>
+
+      <Card testID="settings-theme-card">
+        <Text style={[styles.sectionTitle, { color: colors.text }]}>Appearance</Text>
+        <View style={styles.chipRow}>
+          {themeModes.map((m) => (
+            <Chip
+              key={m}
+              label={`Theme: ${m}`}
+              selected={mode === m}
+              testID={`settings-theme-${m}`}
+              onPress={() => setMode(m)}
             />
           ))}
         </View>
@@ -282,6 +279,37 @@ export function SettingsScreen({
           </Text>
         ) : null}
       </Card>
+
+      {showDeveloperSection ? (
+        <Card testID="settings-developer-card">
+          <ListItem
+            title={t(data.locale, 'developerSectionTitle')}
+            subtitle={devExpanded ? 'Debug tools expanded' : 'Tap to show debug tools'}
+            testID="settings-developer-toggle-btn"
+            onPress={() => setDevExpanded((v) => !v)}
+          />
+          {devExpanded ? (
+            <View style={styles.btnStack}>
+              <Text style={[styles.body, { color: colors.textMuted }]}>
+                Pending outbox: {data.pendingOutboxCount} | Conflicts: {data.conflictOutboxCount}
+              </Text>
+              <Toggle
+                label="Debug Shell Allowlist (adb)"
+                description="Debug builds only"
+                value={data.testPkgAllowed}
+                testID="settings-debug-allowlist-toggle"
+                onValueChange={onToggleTestPkg}
+              />
+              <Button
+                label="Open Design Playground"
+                variant="secondary"
+                testID="settings-playground-btn"
+                onPress={() => onNavigate({ name: 'playground' })}
+              />
+            </View>
+          ) : null}
+        </Card>
+      ) : null}
 
       <BottomSheet
         visible={policyVisible}

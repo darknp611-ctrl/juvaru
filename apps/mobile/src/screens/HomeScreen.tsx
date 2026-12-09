@@ -1,6 +1,6 @@
-import React, { useMemo } from 'react';
-import { ScrollView, StyleSheet, Text, View } from 'react-native';
-import { Plus, RefreshCw, ShieldCheck } from 'lucide-react-native';
+import React, { useMemo, useState } from 'react';
+import { RefreshControl, ScrollView, StyleSheet, Text, View } from 'react-native';
+import { Plus, ShieldCheck } from 'lucide-react-native';
 import {
   buildDigestSummary,
   computeConvertedNetBalances,
@@ -11,18 +11,18 @@ import {
 } from '@juvaru/core';
 import {
   Amount,
+  Avatar,
   Button,
   Card,
-  Chip,
   EmptyState,
   ListItem,
-  Toggle,
+  SwipeableItemCard,
   tokens,
   useTheme,
-  type ThemeMode,
 } from '@juvaru/ui';
 import { t } from '../i18n';
 import type { AppDataSnapshot, Route } from '../types/navigation';
+import { formatMinorPlain } from '../utils/formatting';
 
 export interface HomeScreenProps {
   data: AppDataSnapshot;
@@ -42,28 +42,43 @@ export function HomeScreen({
   data,
   focusedCaptureId,
   onRefresh,
-  onToggleTestPkg,
   onDisableDigestMode,
   onCapturePersonal,
   onCapturePerson,
   onCaptureShare,
   onCaptureIgnore,
   onNavigate,
-  onSyncNow,
 }: HomeScreenProps) {
-  const { colors, mode, setMode } = useTheme();
-  const canOpenPlayground = __DEV__ || data.isDebugBuild;
-  const themeModes: ThemeMode[] = ['light', 'dark', 'system'];
+  const { colors } = useTheme();
+  const [refreshing, setRefreshing] = useState(false);
 
-  const netHome =
-    computeConvertedNetBalances(data.ledgerEntries, data.homeCurrency)[data.currentUserId] ?? 0;
+  const balances = useMemo(
+    () => computeConvertedNetBalances(data.ledgerEntries, data.homeCurrency),
+    [data.ledgerEntries, data.homeCurrency]
+  );
+
+  let owedToYouMinor = 0;
+  let youOweMinor = 0;
+  for (const [pid, bal] of Object.entries(balances)) {
+    if (pid === data.currentUserId) continue;
+    if (bal < 0) {
+      owedToYouMinor += Math.abs(bal);
+    } else if (bal > 0) {
+      youOweMinor += bal;
+    }
+  }
+  const netHome = owedToYouMinor - youOweMinor;
   const netDirection = netHome > 0 ? 'owed' : netHome < 0 ? 'owe' : 'neutral';
   const netLabel = netHome === 0 ? 'settled' : undefined;
 
-  const recentExpenses = resolveEffectiveExpenses(data.ledgerEntries)
-    .filter((r) => !r.isDeleted)
-    .slice(-5)
-    .reverse();
+  const recentExpenses = useMemo(
+    () =>
+      resolveEffectiveExpenses(data.ledgerEntries)
+        .filter((r) => !r.isDeleted)
+        .slice(-5)
+        .reverse(),
+    [data.ledgerEntries]
+  );
 
   const digest = useMemo(
     () => buildDigestSummary(data.captures, Date.now(), 24),
@@ -80,60 +95,100 @@ export function HomeScreen({
     }
   };
 
+  const handlePullRefresh = () => {
+    setRefreshing(true);
+    onRefresh();
+    setTimeout(() => setRefreshing(false), 350);
+  };
+
   return (
     <ScrollView
       contentContainerStyle={styles.container}
       testID="juvaru-home-screen"
+      refreshControl={
+        <RefreshControl
+          refreshing={refreshing}
+          onRefresh={handlePullRefresh}
+          tintColor={colors.primary}
+        />
+      }
     >
       <View style={styles.header}>
         <View style={styles.headerCopy}>
           <Text style={[styles.title, { color: colors.text }]} testID="juvaru-app-title">
-            Juvaru
+            {t(data.locale, 'appName')}
           </Text>
           <Text
             style={[styles.subtitle, { color: colors.textMuted }]}
             testID="notification-access-status"
           >
-            Notification Access: {data.hasNotificationAccess ? 'ENABLED' : 'DISABLED'}
+            {data.hasNotificationAccess
+              ? `${t(data.locale, 'appsToWatchTitle')}: ${data.allowlist.length}`
+              : 'Notification Access: DISABLED'}
           </Text>
-        </View>
-        <View style={styles.headerChips}>
-          {canOpenPlayground ? (
-            <Chip
-              label="Playground"
-              testID="open-playground-btn"
-              onPress={() => onNavigate({ name: 'playground' })}
-            />
-          ) : null}
         </View>
       </View>
 
-      <View style={styles.controls}>
-        {!data.hasNotificationAccess ? (
-          <Button
-            label="Enable Notification Access"
-            variant="secondary"
-            icon={<ShieldCheck color={colors.primary} size={18} />}
-            testID="open-access-settings-btn"
-            onPress={() => onNavigate({ name: 'captureOnboarding' })}
-          />
-        ) : null}
-
-        {data.isDebugBuild ? (
-          <Toggle
-            label={`Debug Shell Allowlist: ${data.testPkgAllowed ? 'ON' : 'OFF'}`}
-            description="Debug builds only: captures adb test notifications"
-            value={data.testPkgAllowed}
-            testID="toggle-debug-allowlist-btn"
-            onValueChange={onToggleTestPkg}
-          />
-        ) : null}
-
+      {!data.hasNotificationAccess ? (
         <Button
-          label="Refresh Pending Inbox"
-          icon={<RefreshCw color={colors.onPrimary} size={18} />}
-          testID="refresh-inbox-btn"
-          onPress={onRefresh}
+          label="Enable Notification Access"
+          variant="secondary"
+          icon={<ShieldCheck color={colors.primary} size={18} />}
+          testID="open-access-settings-btn"
+          onPress={() => onNavigate({ name: 'captureOnboarding' })}
+        />
+      ) : null}
+
+      <Card
+        testID="balance-summary-card"
+        style={[styles.heroCard, { backgroundColor: colors.primary, borderColor: colors.primary }]}
+      >
+        <View style={[styles.heroStripe, { backgroundColor: colors.naples }]} />
+        <Text style={[styles.heroCaption, { color: colors.onPrimary }]}>
+          {`${t(data.locale, 'netBalanceLabel')} (${data.homeCurrency})`}
+        </Text>
+        <Text
+          style={[styles.heroAmount, { color: colors.onPrimary }]}
+          testID="home-net-balance-amount"
+        >
+          {netDirection === 'owed' ? '+' : netDirection === 'owe' ? '−' : ''}
+          {data.homeCurrency} {formatMinorPlain(Math.abs(netHome))}
+          {netLabel ? ` (${netLabel})` : ''}
+        </Text>
+        <View style={styles.heroBadgesRow}>
+          <View
+            style={[styles.heroBadge, { backgroundColor: colors.positiveSoft }]}
+            testID="home-owed-badge"
+          >
+            <Text style={[styles.heroBadgeText, { color: colors.positive }]}>
+              {t(data.locale, 'youAreOwedBadge')} +{formatMinorPlain(owedToYouMinor)}
+            </Text>
+          </View>
+          <View
+            style={[styles.heroBadge, { backgroundColor: colors.eugeniaSoft }]}
+            testID="home-owe-badge"
+          >
+            <Text style={[styles.heroBadgeText, { color: colors.eugenia }]}>
+              {t(data.locale, 'youOweBadge')} −{formatMinorPlain(youOweMinor)}
+            </Text>
+          </View>
+        </View>
+      </Card>
+
+      <View style={styles.actionsRow}>
+        <Button
+          label={t(data.locale, 'quickAddBtn')}
+          style={styles.actionBtn}
+          icon={<Plus color={colors.onPrimary} size={18} />}
+          testID="quick-add-expense-btn"
+          onPress={() => onNavigate({ name: 'addExpense' })}
+        />
+        <Button
+          label={t(data.locale, 'scanReceiptPhotoBtn')}
+          variant="secondary"
+          style={styles.actionBtn}
+          testID="home-receipt-ocr-btn"
+          onPress={() => onNavigate({ name: 'captureHealth' })}
         />
       </View>
 
@@ -147,7 +202,7 @@ export function HomeScreen({
       </View>
 
       {data.digestSettings.enabled ? (
-        <Card testID="home-digest-card">
+        <Card testID="home-digest-card" style={{ borderLeftWidth: 4, borderLeftColor: colors.ochreSolid }}>
           <Text style={[styles.merchant, { color: colors.text }]}>
             {t(data.locale, 'digestModeTitle')}
           </Text>
@@ -155,7 +210,7 @@ export function HomeScreen({
             style={[styles.subtitle, { color: colors.textMuted }]}
             testID="home-digest-summary-text"
           >
-            {`${digest.captureCount} quiet capture(s) in last 24h${
+            {`${digest.captureCount} saved payment(s) in last 24h${
               digest.merchants.length > 0 ? ` • ${digest.merchants.slice(0, 3).join(', ')}` : ''
             }`}
           </Text>
@@ -177,6 +232,13 @@ export function HomeScreen({
               title={t(data.locale, 'captureInboxEmptyTitle')}
               description={t(data.locale, 'captureInboxEmptyDesc')}
               testID="empty-inbox-text"
+              action={
+                <Button
+                  label={t(data.locale, 'scanReceiptPhotoBtn')}
+                  variant="secondary"
+                  onPress={() => onNavigate({ name: 'captureHealth' })}
+                />
+              }
             />
           </Card>
         ) : (
@@ -184,124 +246,91 @@ export function HomeScreen({
             const suggestion = suggestForMerchant(item.merchant, data.merchantRules);
             const isFocused = focusedCaptureId === item.id;
             return (
-              <Card key={item.id} testID={`capture-card-${idx}`}>
-                <View style={styles.cardTop}>
+              <SwipeableItemCard
+                key={item.id}
+                rightLabel={t(data.locale, 'personalBtn')}
+                leftLabel={t(data.locale, 'ignoreBtn')}
+                onSwipeRight={() => handleDecisionPress(item, 'PERSONAL')}
+                onSwipeLeft={() => handleDecisionPress(item, 'IGNORED')}
+                testID={`capture-swipe-${idx}`}
+              >
+                <Card
+                  testID={`capture-card-${idx}`}
+                  style={[styles.captureCard, { borderLeftColor: colors.ochreSolid }]}
+                >
+                  <View style={styles.cardTop}>
+                    <Text
+                      style={[
+                        styles.merchant,
+                        { color: isFocused ? colors.primary : colors.text },
+                      ]}
+                      testID={`capture-merchant-${idx}`}
+                    >
+                      {item.merchant}
+                    </Text>
+                    <Amount
+                      amountMinor={item.amountMinor}
+                      currency={item.currency}
+                      direction="neutral"
+                      testID={`capture-amount-${idx}`}
+                    />
+                  </View>
                   <Text
                     style={[
-                      styles.merchant,
-                      { color: isFocused ? colors.primary : colors.text },
+                      styles.meta,
+                      { color: item.needsDetails ? colors.ochre : colors.textMuted },
                     ]}
-                    testID={`capture-merchant-${idx}`}
+                    testID={`capture-decision-${idx}`}
                   >
-                    {item.merchant}
+                    {item.needsDetails ? `${t(data.locale, 'needsDetailsBadge')} • ` : ''}
+                    Status: {item.status} | Decision: {item.decision}
                   </Text>
-                  <Amount
-                    amountMinor={item.amountMinor}
-                    currency={item.currency}
-                    direction="neutral"
-                    testID={`capture-amount-${idx}`}
-                  />
-                </View>
-                <Text
-                  style={[
-                    styles.meta,
-                    { color: item.needsDetails ? colors.warning : colors.textMuted },
-                  ]}
-                  testID={`capture-decision-${idx}`}
-                >
-                  {item.needsDetails ? `${t(data.locale, 'needsDetailsBadge')} • ` : ''}
-                  Status: {item.status} | Decision: {item.decision}
-                </Text>
-                {suggestion ? (
-                  <Text
-                    style={[styles.suggestionText, { color: colors.primary }]}
-                    testID={`capture-suggestion-${idx}`}
-                  >
-                    {`${t(data.locale, 'suggestedLabel')}: ${suggestion.suggestedDecision} • ${suggestion.suggestedCategory}`}
+                  {suggestion ? (
+                    <Text
+                      style={[styles.suggestionText, { color: colors.primary }]}
+                      testID={`capture-suggestion-${idx}`}
+                    >
+                      {`${t(data.locale, 'suggestedLabel')}: ${suggestion.suggestedDecision} • ${suggestion.suggestedCategory}`}
+                    </Text>
+                  ) : null}
+                  <View style={styles.actionsRow}>
+                    <Button
+                      label={t(data.locale, 'personalBtn')}
+                      variant="secondary"
+                      style={styles.actionBtn}
+                      testID={`action-personal-${idx}`}
+                      onPress={() => handleDecisionPress(item, 'PERSONAL')}
+                    />
+                    <Button
+                      label={t(data.locale, 'shareBtn')}
+                      variant="secondary"
+                      style={styles.actionBtn}
+                      testID={`action-share-${idx}`}
+                      onPress={() => handleDecisionPress(item, 'SHARED')}
+                    />
+                    <Button
+                      label={t(data.locale, 'personBtn')}
+                      variant="ghost"
+                      style={styles.actionBtn}
+                      testID={`action-person-${idx}`}
+                      onPress={() => onCapturePerson(item)}
+                    />
+                    <Button
+                      label={t(data.locale, 'ignoreBtn')}
+                      variant="ghost"
+                      style={styles.actionBtn}
+                      testID={`action-ignore-${idx}`}
+                      onPress={() => handleDecisionPress(item, 'IGNORED')}
+                    />
+                  </View>
+                  <Text style={[styles.swipeHint, { color: colors.textMuted }]}>
+                    {t(data.locale, 'swipeHintLabel')}
                   </Text>
-                ) : null}
-                <View style={styles.actionsRow}>
-                  <Button
-                    label={t(data.locale, 'personalBtn')}
-                    variant="secondary"
-                    style={styles.actionBtn}
-                    testID={`action-personal-${idx}`}
-                    onPress={() => handleDecisionPress(item, 'PERSONAL')}
-                  />
-                  <Button
-                    label={t(data.locale, 'personBtn')}
-                    variant="secondary"
-                    style={styles.actionBtn}
-                    testID={`action-person-${idx}`}
-                    onPress={() => onCapturePerson(item)}
-                  />
-                  <Button
-                    label={t(data.locale, 'shareBtn')}
-                    variant="secondary"
-                    style={styles.actionBtn}
-                    testID={`action-share-${idx}`}
-                    onPress={() => handleDecisionPress(item, 'SHARED')}
-                  />
-                  <Button
-                    label={t(data.locale, 'ignoreBtn')}
-                    variant="ghost"
-                    style={styles.actionBtn}
-                    testID={`action-ignore-${idx}`}
-                    onPress={() => handleDecisionPress(item, 'IGNORED')}
-                  />
-                </View>
-              </Card>
+                </Card>
+              </SwipeableItemCard>
             );
           })
         )}
-      </View>
-
-      <Card testID="balance-summary-card">
-        <View style={styles.balanceRow}>
-          <View style={styles.balanceCopy}>
-            <Text style={[styles.sectionTitle, { color: colors.text }]}>
-              {`${t(data.locale, 'netBalanceLabel')} (${data.homeCurrency})`}
-            </Text>
-            <Text style={[styles.subtitle, { color: colors.textMuted }]}>
-              Pending outbox: {data.pendingOutboxCount}
-              {data.conflictOutboxCount > 0 ? ` | Conflicts: ${data.conflictOutboxCount}` : ''}
-            </Text>
-          </View>
-          <Amount
-            amountMinor={netHome}
-            currency={data.homeCurrency}
-            direction={netDirection}
-            label={netLabel}
-            testID="home-net-balance-amount"
-          />
-        </View>
-        {data.pendingOutboxCount > 0 ? (
-          <View style={styles.syncRow}>
-            <Button
-              label="Sync Outbox Now"
-              variant="secondary"
-              testID="home-sync-now-btn"
-              onPress={onSyncNow}
-            />
-          </View>
-        ) : null}
-      </Card>
-
-      <View style={styles.actionsRow}>
-        <Button
-          label={t(data.locale, 'quickAddBtn')}
-          style={styles.actionBtn}
-          icon={<Plus color={colors.onPrimary} size={18} />}
-          testID="quick-add-expense-btn"
-          onPress={() => onNavigate({ name: 'addExpense' })}
-        />
-        <Button
-          label={t(data.locale, 'scanReceiptPhotoBtn')}
-          variant="secondary"
-          style={styles.actionBtn}
-          testID="home-receipt-ocr-btn"
-          onPress={() => onNavigate({ name: 'captureHealth' })}
-        />
       </View>
 
       <View style={styles.sectionHeader}>
@@ -312,7 +341,7 @@ export function HomeScreen({
         <Card>
           <EmptyState
             title="No shared expenses yet"
-            description="Tap Add Expense or Share a captured payment to split with friends or groups."
+            description="Tap Quick Add or Split an item above to start."
             testID="home-empty-activity"
           />
         </Card>
@@ -325,6 +354,7 @@ export function HomeScreen({
                 key={resolved.rootId}
                 title={entry.description}
                 subtitle={`Split: ${entry.splitType ?? 'equal'}${resolved.isDisputed ? ' • DISPUTED' : ''}`}
+                left={<Avatar name={entry.description} size={36} />}
                 testID={`home-activity-item-${idx}`}
                 right={
                   <Amount
@@ -339,18 +369,6 @@ export function HomeScreen({
           })}
         </Card>
       )}
-
-      <View style={styles.themeRow}>
-        {themeModes.map((m) => (
-          <Chip
-            key={m}
-            label={`Theme: ${m}`}
-            selected={mode === m}
-            testID={`theme-mode-${m}`}
-            onPress={() => setMode(m)}
-          />
-        ))}
-      </View>
     </ScrollView>
   );
 }
@@ -368,10 +386,6 @@ const styles = StyleSheet.create({
   headerCopy: {
     flex: 1,
   },
-  headerChips: {
-    flexDirection: 'row',
-    gap: tokens.spacing.xs,
-  },
   title: {
     fontSize: tokens.typography.sizes.display,
     fontWeight: tokens.typography.weights.bold,
@@ -380,8 +394,39 @@ const styles = StyleSheet.create({
     fontSize: tokens.typography.sizes.caption,
     marginTop: tokens.spacing.xs,
   },
-  controls: {
+  heroCard: {
+    overflow: 'hidden',
     gap: tokens.spacing.sm,
+  },
+  heroStripe: {
+    height: 4,
+    marginHorizontal: -tokens.spacing.lg,
+    marginTop: -tokens.spacing.lg,
+    marginBottom: tokens.spacing.xs,
+  },
+  heroCaption: {
+    fontSize: tokens.typography.sizes.caption,
+    fontWeight: tokens.typography.weights.medium,
+    opacity: 0.9,
+  },
+  heroAmount: {
+    fontSize: tokens.typography.sizes.display,
+    fontWeight: tokens.typography.weights.bold,
+    fontVariant: ['tabular-nums'],
+  },
+  heroBadgesRow: {
+    flexDirection: 'row',
+    flexWrap: 'wrap',
+    gap: tokens.spacing.sm,
+  },
+  heroBadge: {
+    paddingHorizontal: tokens.spacing.md,
+    paddingVertical: tokens.spacing.xs,
+    borderRadius: tokens.radius.lg,
+  },
+  heroBadgeText: {
+    fontSize: tokens.typography.sizes.caption,
+    fontWeight: tokens.typography.weights.bold,
   },
   sectionHeader: {
     marginTop: tokens.spacing.xs,
@@ -393,6 +438,9 @@ const styles = StyleSheet.create({
   list: {
     gap: tokens.spacing.sm,
   },
+  captureCard: {
+    borderLeftWidth: 4,
+  },
   cardTop: {
     flexDirection: 'row',
     justifyContent: 'space-between',
@@ -402,10 +450,12 @@ const styles = StyleSheet.create({
   merchant: {
     fontSize: tokens.typography.sizes.body,
     fontWeight: tokens.typography.weights.bold,
+    flex: 1,
+    marginRight: tokens.spacing.sm,
   },
   meta: {
     fontSize: tokens.typography.sizes.caption,
-    marginBottom: tokens.spacing.md,
+    marginBottom: tokens.spacing.sm,
   },
   suggestionText: {
     fontSize: tokens.typography.sizes.caption,
@@ -419,23 +469,13 @@ const styles = StyleSheet.create({
   },
   actionBtn: {
     flexGrow: 1,
-    paddingHorizontal: tokens.spacing.sm,
   },
-  balanceRow: {
-    flexDirection: 'row',
-    justifyContent: 'space-between',
-    alignItems: 'center',
-  },
-  balanceCopy: {
-    flex: 1,
-    marginRight: tokens.spacing.md,
+  swipeHint: {
+    fontSize: tokens.typography.sizes.caption,
+    marginTop: tokens.spacing.sm,
+    textAlign: 'center',
   },
   syncRow: {
     marginTop: tokens.spacing.md,
-  },
-  themeRow: {
-    flexDirection: 'row',
-    gap: tokens.spacing.sm,
-    flexWrap: 'wrap',
   },
 });
