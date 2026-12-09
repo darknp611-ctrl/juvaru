@@ -60,7 +60,7 @@ export function FriendsScreen({
         e.splits.some((s) => s.participantId === selectedFriend.id) ||
         e.payers.some((p) => p.participantId === selectedFriend.id)
     );
-    const balances = computeConvertedNetBalances(friendEntries, 'USD');
+    const balances = computeConvertedNetBalances(friendEntries, data.homeCurrency);
     const friendBal = balances[selectedFriend.id] ?? 0;
     // If friend's balance is negative, friend owes us (so we are owed); if positive, we owe friend.
     const myPerspective = -friendBal;
@@ -85,7 +85,7 @@ export function FriendsScreen({
               <Text style={[styles.sectionTitle, { color: colors.text }]}>1:1 Balance</Text>
               <Amount
                 amountMinor={myPerspective}
-                currency="USD"
+                currency={data.homeCurrency}
                 direction={myPerspective > 0 ? 'owed' : myPerspective < 0 ? 'owe' : 'neutral'}
                 label={myPerspective === 0 ? 'settled' : undefined}
               />
@@ -111,7 +111,7 @@ export function FriendsScreen({
                     fromId: myPerspective < 0 ? data.currentUserId : selectedFriend.id,
                     toId: myPerspective < 0 ? selectedFriend.id : data.currentUserId,
                     suggestedAmountMinor: Math.abs(myPerspective),
-                    currency: 'USD',
+                    currency: data.homeCurrency,
                   })
                 }
               />
@@ -223,7 +223,7 @@ export function FriendsScreen({
                 e.splits.some((s) => s.participantId === f.id) ||
                 e.payers.some((p) => p.participantId === f.id)
             );
-            const friendBal = computeConvertedNetBalances(entries, 'USD')[f.id] ?? 0;
+            const friendBal = computeConvertedNetBalances(entries, data.homeCurrency)[f.id] ?? 0;
             const myPerspective = -friendBal;
             return (
               <ListItem
@@ -235,7 +235,7 @@ export function FriendsScreen({
                 right={
                   <Amount
                     amountMinor={myPerspective}
-                    currency="USD"
+                    currency={data.homeCurrency}
                     direction={myPerspective > 0 ? 'owed' : myPerspective < 0 ? 'owe' : 'neutral'}
                     label={myPerspective === 0 ? 'settled' : undefined}
                   />

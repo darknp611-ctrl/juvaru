@@ -1,6 +1,7 @@
 import React, { useMemo, useState } from 'react';
 import { ScrollView, StyleSheet, Text, View } from 'react-native';
 import type { LedgerEntry } from '@juvaru/core';
+import { SUPPORTED_CURRENCIES } from '@juvaru/core';
 import { Button, Card, Chip, Input, tokens, useTheme } from '@juvaru/ui';
 import { ScreenHeader } from '../components/ScreenHeader';
 import type { AppDataSnapshot } from '../types/navigation';
@@ -18,7 +19,7 @@ export interface SettleUpScreenProps {
   onBack: () => void;
 }
 
-const CURRENCIES = ['USD', 'CAD', 'EUR', 'GBP'] as const;
+const CURRENCIES = SUPPORTED_CURRENCIES;
 
 export function SettleUpScreen({
   data,
@@ -27,7 +28,7 @@ export function SettleUpScreen({
   initialFromId,
   initialToId,
   suggestedAmountMinor,
-  initialCurrency = 'USD',
+  initialCurrency,
   onSaveSettlement,
   onBack,
 }: SettleUpScreenProps) {
@@ -60,7 +61,7 @@ export function SettleUpScreen({
   const [amountText, setAmountText] = useState(
     suggestedAmountMinor && suggestedAmountMinor > 0 ? formatMinorPlain(suggestedAmountMinor) : ''
   );
-  const [currency, setCurrency] = useState(initialCurrency);
+  const [currency, setCurrency] = useState(initialCurrency ?? data.homeCurrency);
   const [note, setNote] = useState('Settlement payment');
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);

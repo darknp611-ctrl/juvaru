@@ -96,7 +96,7 @@ export function GroupsScreen({
   const [groupName, setGroupName] = useState('');
   const [initialMembers, setInitialMembers] = useState('');
   const [newGroupMode, setNewGroupMode] = useState<GroupMode>('standard');
-  const [newTripCurrency, setNewTripCurrency] = useState('USD');
+  const [newTripCurrency, setNewTripCurrency] = useState(data.homeCurrency);
   const [detailTripCurrency, setDetailTripCurrency] = useState('');
   const [newMemberName, setNewMemberName] = useState('');
   const [csvText, setCsvText] = useState('');
@@ -114,12 +114,12 @@ export function GroupsScreen({
         .map((s) => s.trim())
         .filter(Boolean);
       const cleanTripCur =
-        newGroupMode === 'trip' ? newTripCurrency.trim().toUpperCase() || 'USD' : null;
+        newGroupMode === 'trip' ? newTripCurrency.trim().toUpperCase() || data.homeCurrency : null;
       await onCreateGroup(groupName.trim(), extras, newGroupMode, cleanTripCur);
       setGroupName('');
       setInitialMembers('');
       setNewGroupMode('standard');
-      setNewTripCurrency('USD');
+      setNewTripCurrency(data.homeCurrency);
     } finally {
       setBusy(false);
     }
@@ -149,7 +149,7 @@ export function GroupsScreen({
     const displayCurrency =
       selectedGroup.groupMode === 'trip' && selectedGroup.tripCurrency
         ? selectedGroup.tripCurrency
-        : 'USD';
+        : data.homeCurrency;
     const balances = computeConvertedNetBalances(groupEntries, displayCurrency);
     const groupLinks = data.balanceLinks.filter((l) => l.groupId === selectedGroup.id);
     const groupRecurring = data.recurringRules.filter((r) => r.groupId === selectedGroup.id);
@@ -195,7 +195,7 @@ export function GroupsScreen({
                       m.id === 'trip'
                         ? detailTripCurrency.trim().toUpperCase() ||
                           selectedGroup.tripCurrency ||
-                          'USD'
+                          data.homeCurrency
                         : null;
                     void onUpdateGroupMode(selectedGroup.id, m.id, nextCur);
                   }}
@@ -206,7 +206,7 @@ export function GroupsScreen({
               <View style={styles.inlineForm}>
                 <Input
                   label="Trip Currency (ISO)"
-                  value={detailTripCurrency || selectedGroup.tripCurrency || 'USD'}
+                  value={detailTripCurrency || selectedGroup.tripCurrency || data.homeCurrency}
                   onChangeText={setDetailTripCurrency}
                   placeholder="EUR"
                   testID="group-trip-currency-input"
@@ -219,7 +219,7 @@ export function GroupsScreen({
                     const clean =
                       detailTripCurrency.trim().toUpperCase() ||
                       selectedGroup.tripCurrency ||
-                      'USD';
+                      data.homeCurrency;
                     void onUpdateGroupMode(selectedGroup.id, 'trip', clean);
                   }}
                 />
@@ -585,7 +585,7 @@ export function GroupsScreen({
           {data.groups.map((g, idx) => {
             const count = data.groupMembers.filter((m) => m.groupId === g.id).length;
             const entries = data.ledgerEntries.filter((e) => e.groupId === g.id);
-            const cur = g.groupMode === 'trip' && g.tripCurrency ? g.tripCurrency : 'USD';
+            const cur = g.groupMode === 'trip' && g.tripCurrency ? g.tripCurrency : data.homeCurrency;
             const myBal = computeConvertedNetBalances(entries, cur)[data.currentUserId] ?? 0;
             return (
               <ListItem

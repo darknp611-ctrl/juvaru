@@ -11,6 +11,7 @@ import {
   splitPercent,
   splitShares,
   suggestForMerchant,
+  SUPPORTED_CURRENCIES,
   type ItemizedLine,
   type LedgerEntry,
   type RecurrenceFrequency,
@@ -32,6 +33,7 @@ export interface AddExpenseScreenProps {
   prefillDescription?: string;
   defaultGroupId?: string;
   defaultFriendId?: string;
+  initialShareScope?: 'group' | 'friend';
   editTarget?: LedgerEntry;
   onQuickAddFriend: (displayName: string) => Promise<string>;
   onSaveExpense: (entry: LedgerEntry, confirmedCaptureId?: string) => Promise<void>;
@@ -39,7 +41,7 @@ export interface AddExpenseScreenProps {
   onBack: () => void;
 }
 
-const CURRENCIES = ['USD', 'CAD', 'EUR', 'GBP'] as const;
+const CURRENCIES = SUPPORTED_CURRENCIES;
 const RECURRENCE_OPTIONS: ReadonlyArray<{
   readonly id: 'one_time' | RecurrenceFrequency;
   readonly labelKey: TranslationKey;
@@ -67,6 +69,7 @@ export function AddExpenseScreen({
   prefillDescription,
   defaultGroupId,
   defaultFriendId,
+  initialShareScope,
   editTarget,
   onQuickAddFriend,
   onSaveExpense,
@@ -77,13 +80,13 @@ export function AddExpenseScreen({
 
   const initialAmount = editTarget
     ? formatMinorPlain(editTarget.amountMinor)
-    : prefillAmountMinor !== undefined
+    : prefillAmountMinor !== undefined && prefillAmountMinor > 0
     ? formatMinorPlain(prefillAmountMinor)
     : '';
 
   const [amountText, setAmountText] = useState(initialAmount);
   const [currency, setCurrency] = useState(
-    editTarget?.currency ?? prefillCurrency ?? 'USD'
+    editTarget?.currency ?? prefillCurrency ?? data.homeCurrency
   );
   const [exchangeRateMicrosText, setExchangeRateMicrosText] = useState(
     String(editTarget?.exchangeRateMicros ?? DEFAULT_EXCHANGE_RATE_MICROS)
@@ -92,12 +95,18 @@ export function AddExpenseScreen({
   const [description, setDescription] = useState(
     editTarget?.description ?? prefillDescription ?? ''
   );
-  const [selectedGroupId, setSelectedGroupId] = useState<string | null>(
-    editTarget?.groupId ?? defaultGroupId ?? null
-  );
-  const [selectedFriendId, setSelectedFriendId] = useState<string | null>(
-    editTarget?.friendLinkId ?? defaultFriendId ?? null
-  );
+  const [selectedGroupId, setSelectedGroupId] = useState<string | null>(() => {
+    if (editTarget?.groupId) return editTarget.groupId;
+    if (defaultGroupId) return defaultGroupId;
+    if (initialShareScope === 'group') return data.groups.find((g) => !g.archivedAt)?.id ?? null;
+    return null;
+  });
+  const [selectedFriendId, setSelectedFriendId] = useState<string | null>(() => {
+    if (editTarget?.friendLinkId) return editTarget.friendLinkId;
+    if (defaultFriendId) return defaultFriendId;
+    if (initialShareScope === 'friend') return data.friends[0]?.id ?? null;
+    return null;
+  });
   const [splitType, setSplitType] = useState<SplitType>(
     editTarget?.splitType ?? 'equal'
   );
@@ -308,14 +317,14 @@ export function AddExpenseScreen({
   };
 
   const parsedRateMicros = useMemo(() => {
-    if (currency === 'USD') return DEFAULT_EXCHANGE_RATE_MICROS;
+    if (currency === data.homeCurrency) return DEFAULT_EXCHANGE_RATE_MICROS;
     const cleaned = exchangeRateMicrosText.trim();
     if (!/^\d+$/.test(cleaned)) return null;
     const val = Number.parseInt(cleaned, 10);
     return Number.isSafeInteger(val) && val > 0 ? val : null;
-  }, [currency, exchangeRateMicrosText]);
+  }, [currency, data.homeCurrency, exchangeRateMicrosText]);
 
-  const convertedUsdPreviewMinor = useMemo(() => {
+  const convertedHomePreviewMinor = useMemo(() => {
     const parsedTotal = parseMajorToMinor(amountText);
     if (parsedTotal === null || parsedTotal <= 0 || parsedRateMicros === null) return null;
     return convertAmountMinor(parsedTotal, parsedRateMicros);
@@ -360,7 +369,7 @@ export function AddExpenseScreen({
         amountMinor: totalMinor,
         currency,
         exchangeRateMicros: parsedRateMicros,
-        baseCurrency: 'USD',
+        baseCurrency: data.homeCurrency,
         splitType,
         payers: [{ participantId: payerId, paidMinor: totalMinor }],
         splits: splitComputation.shares,
@@ -423,7 +432,7 @@ export function AddExpenseScreen({
               />
             ))}
           </View>
-          {currency !== 'USD' ? (
+          {currency !== data.homeCurrency ? (
             <View style={styles.splitInputs} testID="multi-currency-section">
               <Text style={[styles.label, { color: colors.textMuted }]}>
                 {t(data.locale, 'multiCurrencyTitle')}
@@ -436,11 +445,11 @@ export function AddExpenseScreen({
                 keyboardType="number-pad"
                 testID="expense-rate-micros-input"
               />
-              {convertedUsdPreviewMinor !== null ? (
+              {convertedHomePreviewMinor !== null ? (
                 <ListItem
-                  title="Converted (USD)"
+                  title={`Converted (${data.homeCurrency})`}
                   testID="converted-amount-preview"
-                  right={<Amount amountMinor={convertedUsdPreviewMinor} currency="USD" />}
+                  right={<Amount amountMinor={convertedHomePreviewMinor} currency={data.homeCurrency} />}
                 />
               ) : null}
             </View>

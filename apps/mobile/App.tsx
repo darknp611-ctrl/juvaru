@@ -1,6 +1,8 @@
 import { useCallback, useEffect, useState } from 'react';
 import { StatusBar } from 'expo-status-bar';
 import {
+  AppState,
+  Linking,
   Platform,
   SafeAreaView,
   StatusBar as RNStatusBar,
@@ -9,6 +11,7 @@ import {
 } from 'react-native';
 import {
   DEFAULT_EXCHANGE_RATE_MICROS,
+  detectDeviceDefaultCurrency,
   parseSplitwiseCsv,
   type BudgetRule,
   type CaptureRecord,
@@ -32,6 +35,7 @@ import {
   exportAllLocalData,
   getLocalAllowlist,
   getLocalDigestSettings,
+  getLocalHomeCurrency,
   getLocalLocale,
   getOrCreateDefaultPersonalSpace,
   learnLocalMerchantRule,
@@ -54,6 +58,7 @@ import {
   runDueRecurringRules,
   setLocalAllowlist,
   setLocalDigestSettings,
+  setLocalHomeCurrency,
   setLocalLocale,
   toggleLocalRecurringRule,
   updateLocalGroupMode,
@@ -108,12 +113,21 @@ const INITIAL_SNAPSHOT: AppDataSnapshot = {
   testPkgAllowed: false,
   signedConfigVersion: 0,
   locale: 'en',
+  homeCurrency: detectDeviceDefaultCurrency(),
+  isBatteryExempt: true,
+  debugLogs: [],
   budgets: [],
   recurringRules: [],
   merchantRules: [],
   balanceLinks: [],
   digestSettings: { enabled: false, hour: 20 },
 };
+
+function parseCaptureIdFromUrl(url: string | null | undefined): string | undefined {
+  if (!url) return undefined;
+  const match = /[?&]captureId=([^&]+)/.exec(url);
+  return match ? decodeURIComponent(match[1]) : undefined;
+}
 
 function JuvaruAppShell() {
   const { colors, scheme } = useTheme();
@@ -128,7 +142,8 @@ function JuvaruAppShell() {
     const session = await getCurrentSession();
     const userId = session?.user?.id ?? LOCAL_USER_ID;
     const authEmail = session?.user?.email ?? null;
-    await getOrCreateDefaultPersonalSpace(userId, 'USD');
+    const homeCurrency = await getLocalHomeCurrency();
+    await getOrCreateDefaultPersonalSpace(userId, homeCurrency);
     await runDueRecurringRules(Date.now());
 
     const [
@@ -169,6 +184,8 @@ function JuvaruAppShell() {
 
     if (juvaruCapture.isAvailable()) {
       juvaruCapture.setDigestModeEnabled(digestSettings.enabled);
+      juvaruCapture.setFallbackCurrency(homeCurrency);
+      juvaruCapture.setAllowlist(allowlist);
     }
 
     const nativeCaptures = juvaruCapture.getPendingInbox();
@@ -198,6 +215,9 @@ function JuvaruAppShell() {
       testPkgAllowed: juvaruCapture.isTestPackageAllowed(),
       signedConfigVersion: juvaruCapture.getParserConfigVersion(),
       locale,
+      homeCurrency,
+      isBatteryExempt: juvaruCapture.isIgnoringBatteryOptimizations(),
+      debugLogs: juvaruCapture.getDebugLogs(),
       budgets,
       recurringRules,
       merchantRules,
@@ -208,6 +228,31 @@ function JuvaruAppShell() {
 
   useEffect(() => {
     void refreshAll();
+  }, [refreshAll]);
+
+  useEffect(() => {
+    const unsubNative = juvaruCapture.subscribeCaptureEvents(() => {
+      void refreshAll();
+    });
+    const appStateSub = AppState.addEventListener('change', (state) => {
+      if (state === 'active') {
+        void refreshAll();
+      }
+    });
+    const openCaptureUrl = (url: string | null | undefined) => {
+      const focusedCaptureId = parseCaptureIdFromUrl(url);
+      if (focusedCaptureId) {
+        setRouteStack([{ name: 'tabs', tab: 'home', focusedCaptureId }]);
+        void refreshAll();
+      }
+    };
+    void Linking.getInitialURL().then(openCaptureUrl);
+    const linkSub = Linking.addEventListener('url', ({ url }) => openCaptureUrl(url));
+    return () => {
+      unsubNative();
+      appStateSub.remove();
+      linkSub.remove();
+    };
   }, [refreshAll]);
 
   const navigate = (route: Route) => {
@@ -264,13 +309,25 @@ function JuvaruAppShell() {
     await refreshAll();
   };
 
+  const handleCapturePerson = (capture: CaptureRecord) => {
+    navigate({
+      name: 'addExpense',
+      captureId: capture.id,
+      prefillAmountMinor: capture.amountMinor,
+      prefillCurrency: capture.currency,
+      prefillDescription: capture.merchant === 'Needs details' ? '' : capture.merchant,
+      initialShareScope: 'friend',
+    });
+  };
+
   const handleCaptureShare = (capture: CaptureRecord) => {
     navigate({
       name: 'addExpense',
       captureId: capture.id,
       prefillAmountMinor: capture.amountMinor,
       prefillCurrency: capture.currency,
-      prefillDescription: capture.merchant,
+      prefillDescription: capture.merchant === 'Needs details' ? '' : capture.merchant,
+      initialShareScope: 'group',
     });
   };
 
@@ -306,7 +363,7 @@ function JuvaruAppShell() {
     groupId: string,
     csvText: string
   ): Promise<{ imported: number; warnings: string[] }> => {
-    const parsed = parseSplitwiseCsv(csvText, 'USD');
+    const parsed = parseSplitwiseCsv(csvText, data.homeCurrency);
     const existingMembers = data.groupMembers.filter((m) => m.groupId === groupId);
     const idByName = new Map<string, string>();
     idByName.set(data.currentUserName.toLowerCase(), data.currentUserId);
@@ -401,13 +458,17 @@ function JuvaruAppShell() {
       const latestConsent = data.consents.find((c) => c.consentType === 'notification_capture');
       return (
         <CaptureOnboardingScreen
+          locale={data.locale}
           hasNotificationAccess={data.hasNotificationAccess}
+          isBatteryExempt={data.isBatteryExempt}
           consentGranted={latestConsent?.granted ?? false}
           onSaveConsent={async (granted) => {
             await recordLocalConsent(data.currentUserId, 'notification_capture', granted);
             await refreshAll();
           }}
           onOpenSystemSettings={() => juvaruCapture.openNotificationAccessSettings()}
+          onOpenAppDetailsSettings={() => juvaruCapture.openAppDetailsSettings()}
+          onRequestBatteryExemption={() => juvaruCapture.requestIgnoreBatteryOptimizations()}
           onBack={goBack}
         />
       );
@@ -418,6 +479,19 @@ function JuvaruAppShell() {
           data={data}
           onQueueParsedCapture={async (parsed) => {
             await upsertLocalSupplementalCapture(parsed);
+            await refreshAll();
+          }}
+          onToggleAllowlistPkg={async (pkg, enabled) => {
+            const next = new Set(data.allowlist);
+            if (enabled) next.add(pkg);
+            else next.delete(pkg);
+            const arr = Array.from(next);
+            await setLocalAllowlist(arr);
+            juvaruCapture.setAllowlist(arr);
+            await refreshAll();
+          }}
+          onClearDebugLogs={async () => {
+            juvaruCapture.clearDebugLogs();
             await refreshAll();
           }}
           onRefreshCaptures={refreshAll}
@@ -439,6 +513,7 @@ function JuvaruAppShell() {
           prefillDescription={currentRoute.prefillDescription}
           defaultGroupId={currentRoute.defaultGroupId}
           defaultFriendId={currentRoute.defaultFriendId}
+          initialShareScope={currentRoute.initialShareScope}
           editTarget={currentRoute.editTarget}
           onQuickAddFriend={handleQuickAddFriend}
           onSaveExpense={handleSaveExpense}
@@ -480,9 +555,18 @@ function JuvaruAppShell() {
         return (
           <HomeScreen
             data={data}
+            focusedCaptureId={
+              currentRoute.name === 'tabs' ? currentRoute.focusedCaptureId : undefined
+            }
             onRefresh={() => void refreshAll()}
             onToggleTestPkg={handleToggleTestPkg}
+            onDisableDigestMode={async () => {
+              await setLocalDigestSettings({ enabled: false, hour: data.digestSettings.hour });
+              juvaruCapture.setDigestModeEnabled(false);
+              await refreshAll();
+            }}
             onCapturePersonal={(c) => void handleCapturePersonal(c)}
+            onCapturePerson={handleCapturePerson}
             onCaptureShare={handleCaptureShare}
             onCaptureIgnore={handleCaptureIgnore}
             onNavigate={navigate}
@@ -614,7 +698,9 @@ function JuvaruAppShell() {
               const next = new Set(data.allowlist);
               if (enabled) next.add(pkg);
               else next.delete(pkg);
-              await setLocalAllowlist(Array.from(next));
+              const arr = Array.from(next);
+              await setLocalAllowlist(arr);
+              juvaruCapture.setAllowlist(arr);
               await refreshAll();
             }}
             onToggleTestPkg={handleToggleTestPkg}
@@ -623,6 +709,11 @@ function JuvaruAppShell() {
             onDeleteAccount={handleDeleteAccount}
             onChangeLocale={async (loc) => {
               await setLocalLocale(loc);
+              await refreshAll();
+            }}
+            onChangeHomeCurrency={async (cur) => {
+              await setLocalHomeCurrency(cur);
+              juvaruCapture.setFallbackCurrency(cur);
               await refreshAll();
             }}
             onToggleDigestMode={async (enabled) => {

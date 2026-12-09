@@ -26,9 +26,12 @@ import type { AppDataSnapshot, Route } from '../types/navigation';
 
 export interface HomeScreenProps {
   data: AppDataSnapshot;
+  focusedCaptureId?: string;
   onRefresh: () => void;
   onToggleTestPkg: (enabled: boolean) => void;
+  onDisableDigestMode: () => Promise<void>;
   onCapturePersonal: (capture: CaptureRecord) => void;
+  onCapturePerson: (capture: CaptureRecord) => void;
   onCaptureShare: (capture: CaptureRecord) => void;
   onCaptureIgnore: (captureId: string) => void;
   onNavigate: (route: Route) => void;
@@ -37,9 +40,12 @@ export interface HomeScreenProps {
 
 export function HomeScreen({
   data,
+  focusedCaptureId,
   onRefresh,
   onToggleTestPkg,
+  onDisableDigestMode,
   onCapturePersonal,
+  onCapturePerson,
   onCaptureShare,
   onCaptureIgnore,
   onNavigate,
@@ -49,9 +55,10 @@ export function HomeScreen({
   const canOpenPlayground = __DEV__ || data.isDebugBuild;
   const themeModes: ThemeMode[] = ['light', 'dark', 'system'];
 
-  const netUsd = computeConvertedNetBalances(data.ledgerEntries, 'USD')[data.currentUserId] ?? 0;
-  const netDirection = netUsd > 0 ? 'owed' : netUsd < 0 ? 'owe' : 'neutral';
-  const netLabel = netUsd === 0 ? 'settled' : undefined;
+  const netHome =
+    computeConvertedNetBalances(data.ledgerEntries, data.homeCurrency)[data.currentUserId] ?? 0;
+  const netDirection = netHome > 0 ? 'owed' : netHome < 0 ? 'owe' : 'neutral';
+  const netLabel = netHome === 0 ? 'settled' : undefined;
 
   const recentExpenses = resolveEffectiveExpenses(data.ledgerEntries)
     .filter((r) => !r.isDeleted)
@@ -152,6 +159,14 @@ export function HomeScreen({
               digest.merchants.length > 0 ? ` • ${digest.merchants.slice(0, 3).join(', ')}` : ''
             }`}
           </Text>
+          <View style={styles.syncRow}>
+            <Button
+              label={t(data.locale, 'instantModeWarningBtn')}
+              variant="secondary"
+              testID="home-switch-instant-btn"
+              onPress={() => void onDisableDigestMode()}
+            />
+          </View>
         </Card>
       ) : null}
 
@@ -159,19 +174,23 @@ export function HomeScreen({
         {data.captures.length === 0 ? (
           <Card>
             <EmptyState
-              title="No captured payments yet"
-              description="Allowlisted wallet notifications will appear here automatically."
+              title={t(data.locale, 'captureInboxEmptyTitle')}
+              description={t(data.locale, 'captureInboxEmptyDesc')}
               testID="empty-inbox-text"
             />
           </Card>
         ) : (
           data.captures.map((item, idx) => {
             const suggestion = suggestForMerchant(item.merchant, data.merchantRules);
+            const isFocused = focusedCaptureId === item.id;
             return (
               <Card key={item.id} testID={`capture-card-${idx}`}>
                 <View style={styles.cardTop}>
                   <Text
-                    style={[styles.merchant, { color: colors.text }]}
+                    style={[
+                      styles.merchant,
+                      { color: isFocused ? colors.primary : colors.text },
+                    ]}
                     testID={`capture-merchant-${idx}`}
                   >
                     {item.merchant}
@@ -184,9 +203,13 @@ export function HomeScreen({
                   />
                 </View>
                 <Text
-                  style={[styles.meta, { color: colors.textMuted }]}
+                  style={[
+                    styles.meta,
+                    { color: item.needsDetails ? colors.warning : colors.textMuted },
+                  ]}
                   testID={`capture-decision-${idx}`}
                 >
+                  {item.needsDetails ? `${t(data.locale, 'needsDetailsBadge')} • ` : ''}
                   Status: {item.status} | Decision: {item.decision}
                 </Text>
                 {suggestion ? (
@@ -204,6 +227,13 @@ export function HomeScreen({
                     style={styles.actionBtn}
                     testID={`action-personal-${idx}`}
                     onPress={() => handleDecisionPress(item, 'PERSONAL')}
+                  />
+                  <Button
+                    label={t(data.locale, 'personBtn')}
+                    variant="secondary"
+                    style={styles.actionBtn}
+                    testID={`action-person-${idx}`}
+                    onPress={() => onCapturePerson(item)}
                   />
                   <Button
                     label={t(data.locale, 'shareBtn')}
@@ -229,15 +259,17 @@ export function HomeScreen({
       <Card testID="balance-summary-card">
         <View style={styles.balanceRow}>
           <View style={styles.balanceCopy}>
-            <Text style={[styles.sectionTitle, { color: colors.text }]}>Net Balance (USD)</Text>
+            <Text style={[styles.sectionTitle, { color: colors.text }]}>
+              {`${t(data.locale, 'netBalanceLabel')} (${data.homeCurrency})`}
+            </Text>
             <Text style={[styles.subtitle, { color: colors.textMuted }]}>
               Pending outbox: {data.pendingOutboxCount}
               {data.conflictOutboxCount > 0 ? ` | Conflicts: ${data.conflictOutboxCount}` : ''}
             </Text>
           </View>
           <Amount
-            amountMinor={netUsd}
-            currency="USD"
+            amountMinor={netHome}
+            currency={data.homeCurrency}
             direction={netDirection}
             label={netLabel}
             testID="home-net-balance-amount"
@@ -255,12 +287,22 @@ export function HomeScreen({
         ) : null}
       </Card>
 
-      <Button
-        label="Add Expense"
-        icon={<Plus color={colors.onPrimary} size={18} />}
-        testID="quick-add-expense-btn"
-        onPress={() => onNavigate({ name: 'addExpense' })}
-      />
+      <View style={styles.actionsRow}>
+        <Button
+          label={t(data.locale, 'quickAddBtn')}
+          style={styles.actionBtn}
+          icon={<Plus color={colors.onPrimary} size={18} />}
+          testID="quick-add-expense-btn"
+          onPress={() => onNavigate({ name: 'addExpense' })}
+        />
+        <Button
+          label={t(data.locale, 'scanReceiptPhotoBtn')}
+          variant="secondary"
+          style={styles.actionBtn}
+          testID="home-receipt-ocr-btn"
+          onPress={() => onNavigate({ name: 'captureHealth' })}
+        />
+      </View>
 
       <View style={styles.sectionHeader}>
         <Text style={[styles.sectionTitle, { color: colors.text }]}>Recent Shared Activity</Text>
@@ -372,10 +414,11 @@ const styles = StyleSheet.create({
   },
   actionsRow: {
     flexDirection: 'row',
-    gap: tokens.spacing.sm,
+    flexWrap: 'wrap',
+    gap: tokens.spacing.xs,
   },
   actionBtn: {
-    flex: 1,
+    flexGrow: 1,
     paddingHorizontal: tokens.spacing.sm,
   },
   balanceRow: {

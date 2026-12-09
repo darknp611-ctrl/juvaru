@@ -2,6 +2,7 @@ import * as SQLite from 'expo-sqlite';
 import {
   DEFAULT_EXCHANGE_RATE_MICROS,
   DEFAULT_WALLET_ALLOWLIST,
+  detectDeviceDefaultCurrency,
   enqueueOutbox,
   generateDueRecurringInstances,
   reconcileOutboxItem,
@@ -1259,6 +1260,31 @@ export async function setLocalDigestSettings(settings: DigestSettings): Promise<
     `INSERT INTO local_app_settings (key, value_json) VALUES ('digest_settings', ?)
      ON CONFLICT(key) DO UPDATE SET value_json = excluded.value_json`,
     [JSON.stringify(settings)]
+  );
+}
+
+export async function getLocalHomeCurrency(): Promise<string> {
+  const db = await getLocalDb();
+  const rows = await db.getAllAsync<{ value_json: string }>(
+    `SELECT value_json FROM local_app_settings WHERE key = 'home_currency'`
+  );
+  if (rows.length === 0) {
+    return detectDeviceDefaultCurrency();
+  }
+  const parsed = JSON.parse(rows[0].value_json) as string;
+  return typeof parsed === 'string' && /^[A-Z]{3}$/.test(parsed.trim().toUpperCase())
+    ? parsed.trim().toUpperCase()
+    : detectDeviceDefaultCurrency();
+}
+
+export async function setLocalHomeCurrency(currency: string): Promise<void> {
+  const clean = currency.trim().toUpperCase().slice(0, 3);
+  if (!/^[A-Z]{3}$/.test(clean)) return;
+  const db = await getLocalDb();
+  await db.runAsync(
+    `INSERT INTO local_app_settings (key, value_json) VALUES ('home_currency', ?)
+     ON CONFLICT(key) DO UPDATE SET value_json = excluded.value_json`,
+    [JSON.stringify(clean)]
   );
 }
 

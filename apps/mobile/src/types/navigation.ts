@@ -3,6 +3,7 @@ import type {
   CaptureRecord,
   LedgerEntry,
   MerchantRule,
+  NotificationDebugLogEntry,
   RecurringRule,
 } from '@juvaru/core';
 import type {
@@ -20,7 +21,7 @@ import type { AppLocale } from '../i18n';
 export type MainTab = 'home' | 'groups' | 'friends' | 'personal' | 'settings';
 
 export type Route =
-  | { name: 'tabs'; tab: MainTab }
+  | { name: 'tabs'; tab: MainTab; focusedCaptureId?: string }
   | { name: 'auth' }
   | { name: 'captureOnboarding' }
   | { name: 'captureHealth' }
@@ -34,6 +35,7 @@ export type Route =
       prefillDescription?: string;
       defaultGroupId?: string;
       defaultFriendId?: string;
+      initialShareScope?: 'group' | 'friend';
       editTarget?: LedgerEntry;
     }
   | { name: 'expenseDetail'; rootEntryId: string }
@@ -67,6 +69,9 @@ export interface AppDataSnapshot {
   readonly testPkgAllowed: boolean;
   readonly signedConfigVersion: number;
   readonly locale: AppLocale;
+  readonly homeCurrency: string;
+  readonly isBatteryExempt: boolean;
+  readonly debugLogs: readonly NotificationDebugLogEntry[];
   readonly budgets: readonly BudgetRule[];
   readonly recurringRules: readonly RecurringRule[];
   readonly merchantRules: readonly MerchantRule[];

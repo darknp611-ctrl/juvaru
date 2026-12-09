@@ -72,7 +72,7 @@ export function PersonalSpacesScreen({
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
 
-  const spaceCurrency = activeSpace?.currency ?? 'USD';
+  const spaceCurrency = activeSpace?.currency ?? data.homeCurrency;
 
   const spaceEntries = useMemo(
     () =>
@@ -223,7 +223,7 @@ export function PersonalSpacesScreen({
     if (!newSpaceName.trim()) return;
     setBusy(true);
     try {
-      await onCreateSpace(newSpaceName.trim(), 'USD');
+      await onCreateSpace(newSpaceName.trim(), data.homeCurrency);
       setNewSpaceName('');
     } finally {
       setBusy(false);

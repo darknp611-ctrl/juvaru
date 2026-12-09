@@ -56,7 +56,7 @@ function buildRecentMonthKeys(anchorMonthKey: string, count: number): string[] {
 export function InsightsScreen({ data, onBack }: InsightsScreenProps) {
   const { colors } = useTheme();
   const [monthKey] = useState(() => currentMonthKey());
-  const defaultCurrency = data.personalSpaces[0]?.currency ?? 'USD';
+  const defaultCurrency = data.personalSpaces[0]?.currency ?? data.homeCurrency;
   const [selectedCurrency, setSelectedCurrency] = useState(defaultCurrency);
   const [reportFilter, setReportFilter] = useState<'all' | ReimbursementStatus>('all');
   const [exportPreview, setExportPreview] = useState<string | null>(null);

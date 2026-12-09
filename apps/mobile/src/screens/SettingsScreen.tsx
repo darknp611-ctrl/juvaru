@@ -1,6 +1,6 @@
 import React, { useState } from 'react';
 import { ScrollView, StyleSheet, Text, View } from 'react-native';
-import { DEFAULT_WALLET_ALLOWLIST } from '@juvaru/core';
+import { DEFAULT_WALLET_ALLOWLIST, SUPPORTED_CURRENCIES } from '@juvaru/core';
 import {
   BottomSheet,
   Button,
@@ -22,17 +22,20 @@ export interface SettingsScreenProps {
   onExportData: () => Promise<string>;
   onDeleteAccount: () => Promise<void>;
   onChangeLocale: (locale: AppLocale) => Promise<void>;
+  onChangeHomeCurrency: (currency: string) => Promise<void>;
   onToggleDigestMode: (enabled: boolean) => Promise<void>;
   onNavigate: (route: Route) => void;
 }
 
 const KNOWN_WALLET_APPS: ReadonlyArray<{ readonly pkg: string; readonly label: string }> = [
-  { pkg: 'com.google.android.apps.walletnfcrel', label: 'Google Wallet' },
   { pkg: 'com.samsung.android.spay', label: 'Samsung Wallet' },
+  { pkg: 'com.google.android.apps.walletnfcrel', label: 'Google Wallet' },
+  { pkg: 'com.google.android.gms', label: 'Google Wallet (Play Services pay channel)' },
+  { pkg: 'com.scotiabank.banking', label: 'Scotiabank' },
+  { pkg: 'com.rbc.mobile.android', label: 'RBC Mobile' },
   { pkg: 'com.paypal.android.p2pmobile', label: 'PayPal' },
   { pkg: 'com.chase.sig.android', label: 'Chase Mobile' },
   { pkg: 'net.bnpparibas.mescomptes', label: 'BNP Paribas' },
-  { pkg: 'com.rbc.mobile.android', label: 'RBC Mobile' },
 ];
 
 export function SettingsScreen({
@@ -43,6 +46,7 @@ export function SettingsScreen({
   onExportData,
   onDeleteAccount,
   onChangeLocale,
+  onChangeHomeCurrency,
   onToggleDigestMode,
   onNavigate,
 }: SettingsScreenProps) {
@@ -56,6 +60,9 @@ export function SettingsScreen({
   const themeModes: ThemeMode[] = ['light', 'dark', 'system'];
   const allowSet = new Set(
     data.allowlist.length > 0 ? data.allowlist : Array.from(DEFAULT_WALLET_ALLOWLIST)
+  );
+  const customAllowedPackages = Array.from(allowSet).filter(
+    (pkg) => !KNOWN_WALLET_APPS.some((k) => k.pkg === pkg)
   );
 
   const handleExport = async () => {
@@ -129,6 +136,16 @@ export function SettingsScreen({
               onValueChange={(next) => void onToggleAllowlistPkg(app.pkg, next)}
             />
           ))}
+          {customAllowedPackages.map((pkg, idx) => (
+            <Toggle
+              key={pkg}
+              label={pkg}
+              description="Added from notification debug log"
+              value={true}
+              testID={`settings-custom-allowlist-${idx}`}
+              onValueChange={(next) => void onToggleAllowlistPkg(pkg, next)}
+            />
+          ))}
           {data.isDebugBuild ? (
             <Toggle
               label="Debug Shell Allowlist (adb)"
@@ -182,6 +199,26 @@ export function SettingsScreen({
             />
           </View>
         ) : null}
+      </Card>
+
+      <Card testID="settings-currency-card">
+        <Text style={[styles.sectionTitle, { color: colors.text }]}>
+          {t(data.locale, 'homeCurrencyTitle')}
+        </Text>
+        <Text style={[styles.body, { color: colors.textMuted }]}>
+          {t(data.locale, 'homeCurrencyHint')}
+        </Text>
+        <View style={styles.chipRow}>
+          {SUPPORTED_CURRENCIES.map((cur) => (
+            <Chip
+              key={cur}
+              label={cur}
+              selected={data.homeCurrency === cur}
+              testID={`settings-currency-${cur}`}
+              onPress={() => void onChangeHomeCurrency(cur)}
+            />
+          ))}
+        </View>
       </Card>
 
       <Card testID="settings-language-card">
