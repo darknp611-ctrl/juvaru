@@ -109,6 +109,7 @@ function withJuvaruCapture(config) {
       'android.permission.POST_NOTIFICATIONS',
       'android.permission.RECEIVE_BOOT_COMPLETED',
       'android.permission.REQUEST_IGNORE_BATTERY_OPTIMIZATIONS',
+      'android.permission.SYSTEM_ALERT_WINDOW',
     ]) {
       const exists = manifest.manifest['uses-permission'].some(
         (p) => p.$['android:name'] === perm
@@ -121,6 +122,19 @@ function withJuvaruCapture(config) {
     }
 
     const app = manifest.manifest.application[0];
+    app.activity = app.activity || [];
+    const popupActName = 'com.juvaru.capture.CaptureQuickPopupActivity';
+    if (!app.activity.some((a) => a.$['android:name'] === popupActName)) {
+      app.activity.push({
+        $: {
+          'android:name': popupActName,
+          'android:theme': '@android:style/Theme.DeviceDefault.Dialog.Alert',
+          'android:excludeFromRecents': 'true',
+          'android:launchMode': 'singleInstance',
+          'android:exported': 'false',
+        },
+      });
+    }
     app.service = app.service || [];
     const svcName = 'com.juvaru.capture.JuvaruNotificationListenerService';
     if (!app.service.some((s) => s.$['android:name'] === svcName)) {

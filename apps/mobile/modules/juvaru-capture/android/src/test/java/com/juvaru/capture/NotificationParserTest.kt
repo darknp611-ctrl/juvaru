@@ -1,9 +1,11 @@
 package com.juvaru.capture
 
 import com.juvaru.capture.core.CaptureStatus
+import com.juvaru.capture.core.CaptureStore
 import com.juvaru.capture.core.DynamicParserTemplate
 import com.juvaru.capture.core.NotificationParser
 import com.juvaru.capture.core.ParseResult
+import com.juvaru.capture.core.RoutingTarget
 import com.juvaru.capture.core.SignedConfigManager
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
@@ -206,5 +208,19 @@ class NotificationParserTest {
     assertEquals(0L, inc.amountMinor)
     assertEquals("Costco Wholesale", inc.merchant)
     assertEquals(true, inc.needsDetails)
+
+    val matchedGroup = CaptureStore.matchRoutingTarget(
+      "Group: Ski Trip",
+      listOf(
+        RoutingTarget("g1", "Ski Trip", "group", listOf("me", "u2")),
+        RoutingTarget("f1", "Sam", "friend", listOf("me", "f1"))
+      )
+    )
+    assertEquals("g1", matchedGroup?.id)
+    val matchedPerson = CaptureStore.matchRoutingTarget(
+      "Person: Sam",
+      listOf(RoutingTarget("f1", "Sam", "friend", listOf("me", "f1")))
+    )
+    assertEquals("f1", matchedPerson?.id)
   }
 }

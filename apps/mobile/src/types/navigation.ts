@@ -71,6 +71,7 @@ export interface AppDataSnapshot {
   readonly locale: AppLocale;
   readonly homeCurrency: string;
   readonly isBatteryExempt: boolean;
+  readonly canDrawOverlays: boolean;
   readonly debugLogs: readonly NotificationDebugLogEntry[];
   readonly budgets: readonly BudgetRule[];
   readonly recurringRules: readonly RecurringRule[];

@@ -89,6 +89,48 @@ class JuvaruCaptureModule : Module() {
       true
     }
 
+    Function("canDrawOverlays") {
+      if (Build.VERSION.SDK_INT < Build.VERSION_CODES.M) return@Function true
+      Settings.canDrawOverlays(context)
+    }
+
+    Function("openOverlaySettings") {
+      if (Build.VERSION.SDK_INT < Build.VERSION_CODES.M) return@Function true
+      val intent = Intent(Settings.ACTION_MANAGE_OVERLAY_PERMISSION).apply {
+        data = Uri.parse("package:${context.packageName}")
+        addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+      }
+      context.startActivity(intent)
+      true
+    }
+
+    Function("setRoutingTargets") { targetsJson: String ->
+      CaptureStore(context).setRoutingTargetsJson(targetsJson)
+      true
+    }
+
+    Function("getPendingRouteCommands") {
+      CaptureStore(context).listPendingRouteCommands().map { cmd ->
+        mapOf(
+          "id" to cmd.id,
+          "captureId" to cmd.captureId,
+          "amountMinor" to cmd.amountMinor.toDouble(),
+          "currency" to cmd.currency,
+          "merchant" to cmd.merchant,
+          "decision" to cmd.decision.name,
+          "targetType" to cmd.targetType,
+          "targetId" to cmd.targetId,
+          "targetName" to cmd.targetName,
+          "participantIdsJson" to cmd.participantIdsJson,
+          "createdAtMs" to cmd.createdAtMs.toDouble()
+        )
+      }
+    }
+
+    Function("ackRouteCommand") { commandId: String ->
+      CaptureStore(context).ackRouteCommand(commandId)
+    }
+
     Function("isTestPackageAllowed") {
       CaptureStore(context).isTestPackageAllowed()
     }

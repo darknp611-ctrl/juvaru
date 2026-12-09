@@ -8,6 +8,23 @@ interface JuvaruCaptureNative {
   openAppDetailsSettings?(): boolean;
   isIgnoringBatteryOptimizations?(): boolean;
   requestIgnoreBatteryOptimizations?(): boolean;
+  canDrawOverlays?(): boolean;
+  openOverlaySettings?(): boolean;
+  setRoutingTargets?(targetsJson: string): boolean;
+  getPendingRouteCommands?(): Array<{
+    id: string;
+    captureId: string;
+    amountMinor: number;
+    currency: string;
+    merchant: string;
+    decision: string;
+    targetType: string;
+    targetId: string | null;
+    targetName: string | null;
+    participantIdsJson: string;
+    createdAtMs: number;
+  }>;
+  ackRouteCommand?(commandId: string): boolean;
   isTestPackageAllowed(): boolean;
   setTestPackageAllowed(enabled: boolean): boolean;
   getAllowlist?(): string[];
@@ -77,6 +94,25 @@ export const juvaruCapture = {
     return nativeModule?.requestIgnoreBatteryOptimizations
       ? nativeModule.requestIgnoreBatteryOptimizations()
       : false;
+  },
+  canDrawOverlays(): boolean {
+    return nativeModule?.canDrawOverlays ? nativeModule.canDrawOverlays() : false;
+  },
+  openOverlaySettings(): boolean {
+    return nativeModule?.openOverlaySettings ? nativeModule.openOverlaySettings() : false;
+  },
+  setRoutingTargets(
+    targets: ReadonlyArray<{ id: string; name: string; kind: 'group' | 'friend'; participantIds: string[] }>
+  ): boolean {
+    return nativeModule?.setRoutingTargets
+      ? nativeModule.setRoutingTargets(JSON.stringify(targets))
+      : false;
+  },
+  getPendingRouteCommands() {
+    return nativeModule?.getPendingRouteCommands ? nativeModule.getPendingRouteCommands() : [];
+  },
+  ackRouteCommand(commandId: string): boolean {
+    return nativeModule?.ackRouteCommand ? nativeModule.ackRouteCommand(commandId) : false;
   },
   isTestPackageAllowed(): boolean {
     return nativeModule ? nativeModule.isTestPackageAllowed() : false;

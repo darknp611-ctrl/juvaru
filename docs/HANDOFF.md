@@ -1,11 +1,13 @@
 # Handoff
 - **Branch:** `phase/1-instant-capture-currency` (awaiting human confirmation on physical Samsung phone `SM_S928W` / `R3CXB03JJ0F`).
-- **Implemented (Phase 1 — Capture Repair & Home Currency):**
+- **Implemented (Phase 1 — Capture Repair, Home Currency, Notification-Bar Routing & Popups):**
   - `93703d6` `@juvaru/core`: Samsung Wallet `MERCHANT $AMOUNT` parsing (`GOOGLE SERVICES $31.64`), GMS `gms.pay` channel filtering, incomplete capture `needsDetails` flag, and `detectDeviceDefaultCurrency()`.
-  - `3d68eb6` `juvaru-capture` (Kotlin): synced user allowlist & fallback currency in `CaptureStore`, on-device Notification Debug Log (`capture_debug_log`), `JuvaruBootReceiver` reboot/update rebind, `WearableExtender` + deep-linked instant popup (`Paid X at Y. Tap to split`), `openAppDetailsSettings` / `requestIgnoreBatteryOptimizations`, and on-device Google ML Kit receipt photo OCR (`scanReceiptImageUri`).
-  - `7d4e097` `@juvaru/mobile`: In-app Notification Debug Log with one-tap Allow/Block (`CaptureHealthScreen`), 3-step Setup Flow (`POST_NOTIFICATIONS`, Notification Access + Android 13+ Restricted Settings, Battery exemption), Receipt Photo Camera/Gallery OCR buttons, Item Box `Personal` / `Person` / `Group` / `Ignore` routing + auto-refresh/deep-link, Home Currency picker in Settings, and `EN`/`FR` translations.
-  - Built `app-debug.apk` and installed onto connected Samsung `SM_S928W` (`R3CXB03JJ0F`). Real-device payment capture awaits human confirmation.
+  - `3d68eb6` `juvaru-capture` (Kotlin): synced user allowlist & fallback currency in `CaptureStore`, on-device Notification Debug Log, `JuvaruBootReceiver` reboot/update rebind, `openAppDetailsSettings` / `requestIgnoreBatteryOptimizations`, and on-device Google ML Kit receipt photo OCR (`scanReceiptImageUri`).
+  - `7d4e097` `@juvaru/mobile`: In-app Notification Debug Log with one-tap Allow/Block (`CaptureHealthScreen`), guided Capture Setup, Receipt Photo Camera/Gallery OCR buttons, Item Box routing + auto-refresh/deep-link, Home Currency picker in Settings, and `EN`/`FR` translations.
+  - Headless notification-bar routing & popups (latest commit): `juvaru_captures_instant_v2` (`IMPORTANCE_HIGH`) notification channel with `RemoteInput` Group/Person quick choices + `Personal` + `Open App`, `CaptureStore` `capture_route_queue` synced into `App.tsx`, active-screen `BottomSheet` Quick-Route Popup, optional home-screen `CaptureQuickPopupActivity` (`SYSTEM_ALERT_WINDOW`), and Step 4 setup card in `CaptureOnboardingScreen`.
+  - Verified: `npm run lint`, `npm run typecheck`, `npm run test` (`11 files / 40 tests`), `:juvaru-capture:testDebugUnitTest` (`7/7`), `:app:assembleDebug`, `:juvaru-capture:connectedDebugAndroidTest` (`2/2` on `juvaru_test`), Maestro flows (`capture_smoke`, `phase1_navigation_smoke`, `phase3_ios_capture_health`, `theme_smoke`), and APK install + DB capture on `R3CXB03JJ0F` (`digest_mode_enabled=true` currently set in phone prefs).
 - **Exact Commands:**
   - `npm run lint; npm run typecheck; npm run test`
   - `cd apps/mobile/android && .\gradlew.bat :juvaru-capture:testDebugUnitTest :app:assembleDebug --no-daemon`
-- **Human To-Do:** Follow the **WHAT I NEED TO TEST** checklist on your Samsung phone and confirm real payment capture + instant popup behavior with the app closed and after a phone restart.
+  - `powershell -ExecutionPolicy Bypass -File ".\scripts\e2e.ps1" -AvdName juvaru_test -FlowsPath ".maestro\capture_smoke.yaml"`
+- **Human To-Do:** Toggle **Daily Digest Mode OFF** in Juvaru Settings on `R3CXB03JJ0F`, optionally enable **Appear on top** in Capture Setup Step 4, and follow **WHAT I NEED TO TEST** to confirm real payment capture, notification-bar group routing, home-screen popup, and post-reboot behavior.

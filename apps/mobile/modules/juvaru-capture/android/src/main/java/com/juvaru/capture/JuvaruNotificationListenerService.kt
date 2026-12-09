@@ -1,5 +1,6 @@
 package com.juvaru.capture
 
+import android.app.ActivityManager
 import android.app.Notification
 import android.app.NotificationChannel
 import android.app.NotificationManager
@@ -9,9 +10,12 @@ import android.content.Context
 import android.content.Intent
 import android.net.Uri
 import android.os.Build
+import android.os.PowerManager
+import android.provider.Settings
 import android.service.notification.NotificationListenerService
 import android.service.notification.StatusBarNotification
 import androidx.core.app.NotificationCompat
+import androidx.core.app.RemoteInput
 import com.juvaru.capture.core.CaptureDebugLogEntry
 import com.juvaru.capture.core.CaptureDebugOutcome
 import com.juvaru.capture.core.CaptureRecord
@@ -104,7 +108,8 @@ class JuvaruNotificationListenerService : NotificationListenerService() {
           if (store.isDigestModeEnabled()) {
             postDailyDigestSummary(applicationContext, store.countUnreviewed())
           } else {
-            postQuickActionPrompt(applicationContext, record)
+            postQuickActionPrompt(applicationContext, record, store)
+            maybeLaunchQuickPopupOverScreen(applicationContext, record)
           }
         }
       }
@@ -125,15 +130,47 @@ class JuvaruNotificationListenerService : NotificationListenerService() {
   }
 
   companion object {
-    const val CHANNEL_ID = "juvaru_captures"
+    const val INSTANT_CHANNEL_ID = "juvaru_captures_instant_v2"
+    const val DIGEST_CHANNEL_ID = "juvaru_captures_digest"
     const val DIGEST_NOTIF_ID = 7077
+
+    private fun isAppInForeground(context: Context): Boolean {
+      val am = context.getSystemService(Context.ACTIVITY_SERVICE) as? ActivityManager ?: return false
+      val procs = am.runningAppProcesses ?: return false
+      return procs.any {
+        it.processName == context.packageName &&
+          it.importance == ActivityManager.RunningAppProcessInfo.IMPORTANCE_FOREGROUND
+      }
+    }
+
+    private fun maybeLaunchQuickPopupOverScreen(context: Context, record: CaptureRecord) {
+      if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M && !Settings.canDrawOverlays(context)) {
+        return
+      }
+      val pm = context.getSystemService(Context.POWER_SERVICE) as? PowerManager
+      if (pm != null && !pm.isInteractive) {
+        return
+      }
+      if (isAppInForeground(context)) {
+        return
+      }
+      val popupIntent = Intent(context, CaptureQuickPopupActivity::class.java).apply {
+        putExtra(JuvaruQuickActionReceiver.EXTRA_CAPTURE_ID, record.id)
+        addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP)
+      }
+      try {
+        context.startActivity(popupIntent)
+      } catch (_: Exception) {
+        // Fallback heads-up notification remains active in the shade.
+      }
+    }
 
     fun postDailyDigestSummary(context: Context, unreviewedCount: Int) {
       val manager = context.getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
       if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
         val channel = NotificationChannel(
-          CHANNEL_ID,
-          "Payment Captures",
+          DIGEST_CHANNEL_ID,
+          "Daily Capture Digest",
           NotificationManager.IMPORTANCE_LOW
         )
         manager.createNotificationChannel(channel)
@@ -145,7 +182,7 @@ class JuvaruNotificationListenerService : NotificationListenerService() {
         launchIntent,
         PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
       )
-      val builder = NotificationCompat.Builder(context, CHANNEL_ID)
+      val builder = NotificationCompat.Builder(context, DIGEST_CHANNEL_ID)
         .setSmallIcon(android.R.drawable.ic_dialog_info)
         .setContentTitle("Juvaru Daily Digest")
         .setContentText("$unreviewedCount unreviewed payment(s) waiting on-device")
@@ -158,14 +195,21 @@ class JuvaruNotificationListenerService : NotificationListenerService() {
       }
     }
 
-    fun postQuickActionPrompt(context: Context, record: CaptureRecord) {
+    fun postQuickActionPrompt(
+      context: Context,
+      record: CaptureRecord,
+      store: CaptureStore = CaptureStore(context)
+    ) {
       val manager = context.getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
       if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
         val channel = NotificationChannel(
-          CHANNEL_ID,
-          "Payment Captures",
+          INSTANT_CHANNEL_ID,
+          "Instant Payment Alerts",
           NotificationManager.IMPORTANCE_HIGH
-        )
+        ).apply {
+          description = "Heads-up popup for instant payment routing"
+          enableVibration(true)
+        }
         manager.createNotificationChannel(channel)
       }
 
@@ -184,17 +228,40 @@ class JuvaruNotificationListenerService : NotificationListenerService() {
         PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
       )
 
-      val shareIntent = Intent(context, JuvaruQuickActionReceiver::class.java).apply {
-        action = JuvaruQuickActionReceiver.ACTION_MARK_SHARE_LAST_GROUP
+      val targets = store.listRoutingTargets()
+      val choices = targets
+        .take(5)
+        .map { "${if (it.kind == "group") "Group" else "Person"}: ${it.name}" as CharSequence }
+        .toTypedArray()
+
+      val splitShadeIntent = Intent(context, JuvaruQuickActionReceiver::class.java).apply {
+        action = JuvaruQuickActionReceiver.ACTION_SPLIT_IN_SHADE
         putExtra(JuvaruQuickActionReceiver.EXTRA_CAPTURE_ID, record.id)
         putExtra(JuvaruQuickActionReceiver.EXTRA_NOTIF_ID, notifId)
       }
-      val sharePending = PendingIntent.getBroadcast(
+      val splitPendingFlags = PendingIntent.FLAG_UPDATE_CURRENT or
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) PendingIntent.FLAG_MUTABLE else 0
+      val splitShadePending = PendingIntent.getBroadcast(
         context,
         notifId + 2,
-        shareIntent,
-        PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
+        splitShadeIntent,
+        splitPendingFlags
       )
+
+      val remoteInput = RemoteInput.Builder(JuvaruQuickActionReceiver.EXTRA_ROUTE_INPUT)
+        .setLabel(if (choices.isNotEmpty()) "Pick group or friend" else "Type Personal or Group")
+        .setChoices(if (choices.isNotEmpty()) choices else arrayOf("Personal"))
+        .setAllowFreeFormInput(true)
+        .build()
+
+      val splitAction = NotificationCompat.Action.Builder(
+        0,
+        if (choices.isNotEmpty()) "Choose Group / Person" else "Quick Route",
+        splitShadePending
+      )
+        .addRemoteInput(remoteInput)
+        .setAllowGeneratedReplies(true)
+        .build()
 
       val launchIntent = (context.packageManager.getLaunchIntentForPackage(context.packageName) ?: Intent()).apply {
         action = Intent.ACTION_VIEW
@@ -223,25 +290,37 @@ class JuvaruNotificationListenerService : NotificationListenerService() {
 
       val wearExtender = NotificationCompat.WearableExtender()
         .addAction(NotificationCompat.Action.Builder(0, "Personal", personalPending).build())
-        .addAction(NotificationCompat.Action.Builder(0, "Share", sharePending).build())
+        .addAction(splitAction)
         .addAction(NotificationCompat.Action.Builder(0, "Ignore", ignorePending).build())
 
       val titleText = if (record.needsDetails) {
-        "Payment at ${record.merchant} (needs details). Tap to split"
+        "Payment at ${record.merchant} (needs details)"
       } else {
-        "Paid $amountFormatted at ${record.merchant}. Tap to split"
+        "Paid $amountFormatted at ${record.merchant}"
+      }
+      val targetsPreview = if (targets.isNotEmpty()) {
+        "Pick Personal or ${targets.take(3).joinToString(", ") { it.name }} right here"
+      } else {
+        "Tap Personal or Choose Group/Person in notification bar"
       }
 
-      val builder = NotificationCompat.Builder(context, CHANNEL_ID)
+      val builder = NotificationCompat.Builder(context, INSTANT_CHANNEL_ID)
         .setSmallIcon(android.R.drawable.ic_dialog_info)
         .setContentTitle(titleText)
-        .setContentText("Tap to open Item box: Personal, Person, or Group")
-        .setPriority(NotificationCompat.PRIORITY_HIGH)
+        .setContentText(targetsPreview)
+        .setStyle(
+          NotificationCompat.BigTextStyle()
+            .setBigContentTitle(titleText)
+            .bigText("$targetsPreview\nNo need to open app unless you want custom splits.")
+        )
+        .setCategory(NotificationCompat.CATEGORY_MESSAGE)
+        .setPriority(NotificationCompat.PRIORITY_MAX)
+        .setDefaults(NotificationCompat.DEFAULT_ALL)
         .setAutoCancel(true)
         .setContentIntent(choosePending)
+        .addAction(splitAction)
         .addAction(0, "Personal", personalPending)
-        .addAction(0, "Share with group", sharePending)
-        .addAction(0, "Open Inbox", choosePending)
+        .addAction(0, "Open App", choosePending)
         .extend(wearExtender)
 
       try {

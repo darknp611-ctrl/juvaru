@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { StatusBar } from 'expo-status-bar';
 import {
   AppState,
@@ -7,18 +7,21 @@ import {
   SafeAreaView,
   StatusBar as RNStatusBar,
   StyleSheet,
+  Text,
   View,
 } from 'react-native';
 import {
   DEFAULT_EXCHANGE_RATE_MICROS,
   detectDeviceDefaultCurrency,
   parseSplitwiseCsv,
+  splitEqual,
   type BudgetRule,
   type CaptureRecord,
   type LedgerEntry,
   type RecurringRule,
 } from '@juvaru/core';
-import { DesignPlayground, ThemeProvider, tokens, useTheme } from '@juvaru/ui';
+import { Amount, BottomSheet, Button, DesignPlayground, ThemeProvider, tokens, useTheme } from '@juvaru/ui';
+import { t } from './src/i18n';
 import { BottomNav } from './src/components/BottomNav';
 import {
   addLocalGroupMember,
@@ -115,6 +118,7 @@ const INITIAL_SNAPSHOT: AppDataSnapshot = {
   locale: 'en',
   homeCurrency: detectDeviceDefaultCurrency(),
   isBatteryExempt: true,
+  canDrawOverlays: false,
   debugLogs: [],
   budgets: [],
   recurringRules: [],
@@ -135,6 +139,9 @@ function JuvaruAppShell() {
   const [selectedGroupId, setSelectedGroupId] = useState<string | null>(null);
   const [selectedFriendId, setSelectedFriendId] = useState<string | null>(null);
   const [data, setData] = useState<AppDataSnapshot>(INITIAL_SNAPSHOT);
+  const [activePopupCaptureId, setActivePopupCaptureId] = useState<string | null>(null);
+  const dismissedPopupIdsRef = useRef<Set<string>>(new Set());
+  const seenCaptureIdsRef = useRef<Set<string> | null>(null);
 
   const currentRoute = routeStack[routeStack.length - 1];
 
@@ -143,8 +150,70 @@ function JuvaruAppShell() {
     const userId = session?.user?.id ?? LOCAL_USER_ID;
     const authEmail = session?.user?.email ?? null;
     const homeCurrency = await getLocalHomeCurrency();
-    await getOrCreateDefaultPersonalSpace(userId, homeCurrency);
+    const defaultSpace = await getOrCreateDefaultPersonalSpace(userId, homeCurrency);
     await runDueRecurringRules(Date.now());
+
+    if (juvaruCapture.isAvailable()) {
+      const routeCmds = juvaruCapture.getPendingRouteCommands();
+      for (const cmd of routeCmds) {
+        if (cmd.targetType === 'personal') {
+          await appendLocalPersonalEntry({
+            id: createUuidV4(),
+            idempotencyKey: `capture-route-${cmd.captureId}`,
+            spaceId: defaultSpace.id,
+            amountMinor: cmd.amountMinor,
+            currency: cmd.currency,
+            category: 'Captured',
+            merchant: cmd.merchant,
+            monthKey: currentMonthKey(cmd.createdAtMs),
+            isReimbursable: false,
+            reimbursementStatus: 'none',
+            isMonthClosing: false,
+            createdAtMs: cmd.createdAtMs,
+          });
+          await learnLocalMerchantRule({
+            merchant: cmd.merchant,
+            category: 'Captured',
+            defaultDecision: 'PERSONAL',
+          });
+        } else if (cmd.targetId && cmd.amountMinor > 0) {
+          let pIds: string[] = [];
+          try {
+            pIds = JSON.parse(cmd.participantIdsJson) as string[];
+          } catch {
+            pIds = [];
+          }
+          const uniqueParticipants = Array.from(new Set([userId, ...pIds]));
+          if (uniqueParticipants.length >= 2) {
+            await appendLocalLedgerEntry({
+              id: createUuidV4(),
+              idempotencyKey: `capture-route-${cmd.captureId}`,
+              kind: 'EXPENSE',
+              groupId: cmd.targetType === 'group' ? cmd.targetId : null,
+              friendLinkId: cmd.targetType === 'friend' ? cmd.targetId : null,
+              createdBy: userId,
+              amountMinor: cmd.amountMinor,
+              currency: cmd.currency,
+              exchangeRateMicros: DEFAULT_EXCHANGE_RATE_MICROS,
+              baseCurrency: homeCurrency,
+              splitType: 'equal',
+              payers: [{ participantId: userId, paidMinor: cmd.amountMinor }],
+              splits: splitEqual(cmd.amountMinor, uniqueParticipants),
+              description: cmd.merchant,
+              version: 1,
+              createdAtMs: cmd.createdAtMs,
+            });
+            await learnLocalMerchantRule({
+              merchant: cmd.merchant,
+              category: 'Shared',
+              defaultDecision: 'SHARED',
+              targetGroupId: cmd.targetType === 'group' ? cmd.targetId : null,
+            });
+          }
+        }
+        juvaruCapture.ackRouteCommand(cmd.id);
+      }
+    }
 
     const [
       groups,
@@ -186,6 +255,25 @@ function JuvaruAppShell() {
       juvaruCapture.setDigestModeEnabled(digestSettings.enabled);
       juvaruCapture.setFallbackCurrency(homeCurrency);
       juvaruCapture.setAllowlist(allowlist);
+      const routingTargets = [
+        ...groups
+          .filter((g) => !g.archivedAt)
+          .map((g) => ({
+            id: g.id,
+            name: g.name,
+            kind: 'group' as const,
+            participantIds: groupMembers
+              .filter((m) => m.groupId === g.id)
+              .map((m) => m.userId ?? m.id),
+          })),
+        ...friends.map((f) => ({
+          id: f.id,
+          name: f.displayName,
+          kind: 'friend' as const,
+          participantIds: [userId, f.id],
+        })),
+      ];
+      juvaruCapture.setRoutingTargets(routingTargets);
     }
 
     const nativeCaptures = juvaruCapture.getPendingInbox();
@@ -194,6 +282,24 @@ function JuvaruAppShell() {
       ...supplementalCaptures.filter((c) => !seenIds.has(c.id)),
       ...nativeCaptures,
     ].sort((a, b) => b.createdAtMs - a.createdAtMs);
+
+    if (seenCaptureIdsRef.current === null) {
+      // Seed baseline IDs on cold boot so existing items don't auto-pop modal over startup tests.
+      seenCaptureIdsRef.current = new Set(mergedCaptures.map((c) => c.id));
+    } else {
+      const newlyArrived = mergedCaptures.find(
+        (c) =>
+          c.decision === 'UNREVIEWED' &&
+          !seenCaptureIdsRef.current?.has(c.id) &&
+          !dismissedPopupIdsRef.current.has(c.id)
+      );
+      for (const c of mergedCaptures) {
+        seenCaptureIdsRef.current.add(c.id);
+      }
+      if (newlyArrived) {
+        setActivePopupCaptureId(newlyArrived.id);
+      }
+    }
 
     setData({
       currentUserId: userId,
@@ -217,6 +323,7 @@ function JuvaruAppShell() {
       locale,
       homeCurrency,
       isBatteryExempt: juvaruCapture.isIgnoringBatteryOptimizations(),
+      canDrawOverlays: juvaruCapture.canDrawOverlays(),
       debugLogs: juvaruCapture.getDebugLogs(),
       budgets,
       recurringRules,
@@ -231,7 +338,10 @@ function JuvaruAppShell() {
   }, [refreshAll]);
 
   useEffect(() => {
-    const unsubNative = juvaruCapture.subscribeCaptureEvents(() => {
+    const unsubNative = juvaruCapture.subscribeCaptureEvents((captureId) => {
+      if (captureId && !dismissedPopupIdsRef.current.has(captureId)) {
+        setActivePopupCaptureId(captureId);
+      }
       void refreshAll();
     });
     const appStateSub = AppState.addEventListener('change', (state) => {
@@ -243,6 +353,7 @@ function JuvaruAppShell() {
       const focusedCaptureId = parseCaptureIdFromUrl(url);
       if (focusedCaptureId) {
         setRouteStack([{ name: 'tabs', tab: 'home', focusedCaptureId }]);
+        setActivePopupCaptureId(focusedCaptureId);
         void refreshAll();
       }
     };
@@ -461,6 +572,7 @@ function JuvaruAppShell() {
           locale={data.locale}
           hasNotificationAccess={data.hasNotificationAccess}
           isBatteryExempt={data.isBatteryExempt}
+          canDrawOverlays={data.canDrawOverlays}
           consentGranted={latestConsent?.granted ?? false}
           onSaveConsent={async (granted) => {
             await recordLocalConsent(data.currentUserId, 'notification_capture', granted);
@@ -469,6 +581,7 @@ function JuvaruAppShell() {
           onOpenSystemSettings={() => juvaruCapture.openNotificationAccessSettings()}
           onOpenAppDetailsSettings={() => juvaruCapture.openAppDetailsSettings()}
           onRequestBatteryExemption={() => juvaruCapture.requestIgnoreBatteryOptimizations()}
+          onOpenOverlaySettings={() => juvaruCapture.openOverlaySettings()}
           onBack={goBack}
         />
       );
@@ -727,12 +840,147 @@ function JuvaruAppShell() {
     }
   };
 
+  const popupCapture = activePopupCaptureId
+    ? data.captures.find(
+        (c) => c.id === activePopupCaptureId && c.decision === 'UNREVIEWED'
+      ) ?? null
+    : null;
+
+  const dismissPopup = () => {
+    if (activePopupCaptureId) {
+      dismissedPopupIdsRef.current.add(activePopupCaptureId);
+    }
+    setActivePopupCaptureId(null);
+  };
+
+  const quickRouteCapture = async (
+    capture: CaptureRecord,
+    target: { kind: 'group' | 'friend'; id: string; participantIds: string[] }
+  ) => {
+    await applyCaptureDecisionEverywhere(capture.id, 'SHARED');
+    if (capture.amountMinor > 0 && target.participantIds.length >= 2) {
+      await appendLocalLedgerEntry({
+        id: createUuidV4(),
+        idempotencyKey: `popup-route-${capture.id}`,
+        kind: 'EXPENSE',
+        groupId: target.kind === 'group' ? target.id : null,
+        friendLinkId: target.kind === 'friend' ? target.id : null,
+        createdBy: data.currentUserId,
+        amountMinor: capture.amountMinor,
+        currency: capture.currency,
+        exchangeRateMicros: DEFAULT_EXCHANGE_RATE_MICROS,
+        baseCurrency: data.homeCurrency,
+        splitType: 'equal',
+        payers: [{ participantId: data.currentUserId, paidMinor: capture.amountMinor }],
+        splits: splitEqual(capture.amountMinor, target.participantIds),
+        description: capture.merchant === 'Needs details' ? 'Captured Expense' : capture.merchant,
+        version: 1,
+        createdAtMs: Date.now(),
+      });
+      await learnLocalMerchantRule({
+        merchant: capture.merchant,
+        category: 'Shared',
+        defaultDecision: 'SHARED',
+        targetGroupId: target.kind === 'group' ? target.id : null,
+      });
+    }
+    dismissPopup();
+    await refreshAll();
+  };
+
   return (
     <SafeAreaView style={[styles.safe, { backgroundColor: colors.background }]}>
       <View style={styles.body}>{renderContent()}</View>
       {currentRoute.name === 'tabs' ? (
         <BottomNav activeTab={currentRoute.tab} locale={data.locale} onSelectTab={selectTab} />
       ) : null}
+      <BottomSheet
+        visible={popupCapture !== null}
+        title={t(data.locale, 'quickPopupTitle')}
+        onClose={dismissPopup}
+        testID="quick-capture-popup-modal"
+      >
+        {popupCapture ? (
+          <View style={styles.popupBody}>
+            <View style={styles.popupSummary}>
+              <Text style={[styles.popupMerchant, { color: colors.text }]}>
+                {popupCapture.merchant}
+              </Text>
+              <Amount
+                amountMinor={popupCapture.amountMinor}
+                currency={popupCapture.currency}
+                direction="neutral"
+              />
+            </View>
+            <Button
+              label={t(data.locale, 'personalBtn')}
+              variant="secondary"
+              testID="popup-route-personal"
+              onPress={() => {
+                dismissPopup();
+                void handleCapturePersonal(popupCapture);
+              }}
+            />
+            {data.groups
+              .filter((g) => !g.archivedAt)
+              .map((g, idx) => {
+                const pids = Array.from(
+                  new Set([
+                    data.currentUserId,
+                    ...data.groupMembers
+                      .filter((m) => m.groupId === g.id)
+                      .map((m) => m.userId ?? m.id),
+                  ])
+                );
+                return (
+                  <Button
+                    key={g.id}
+                    label={`${t(data.locale, 'shareBtn')}: ${g.name}`}
+                    variant="secondary"
+                    testID={`popup-route-group-${idx}`}
+                    onPress={() =>
+                      void quickRouteCapture(popupCapture, {
+                        kind: 'group',
+                        id: g.id,
+                        participantIds: pids,
+                      })
+                    }
+                  />
+                );
+              })}
+            {data.friends.map((f, idx) => (
+              <Button
+                key={f.id}
+                label={`${t(data.locale, 'personBtn')}: ${f.displayName}`}
+                variant="secondary"
+                testID={`popup-route-friend-${idx}`}
+                onPress={() =>
+                  void quickRouteCapture(popupCapture, {
+                    kind: 'friend',
+                    id: f.id,
+                    participantIds: [data.currentUserId, f.id],
+                  })
+                }
+              />
+            ))}
+            <Button
+              label={t(data.locale, 'quickPopupCustomBtn')}
+              testID="popup-route-custom"
+              onPress={() => {
+                const cap = popupCapture;
+                dismissPopup();
+                handleCaptureShare(cap);
+              }}
+            />
+            <Button
+              label={t(data.locale, 'laterBtn')}
+              variant="ghost"
+              testID="popup-route-dismiss"
+              onPress={dismissPopup}
+            />
+          </View>
+        ) : null}
+      </BottomSheet>
       <StatusBar style={scheme === 'dark' ? 'light' : 'dark'} />
     </SafeAreaView>
   );
@@ -754,5 +1002,20 @@ const styles = StyleSheet.create({
   },
   body: {
     flex: 1,
+  },
+  popupBody: {
+    gap: tokens.spacing.sm,
+  },
+  popupSummary: {
+    flexDirection: 'row',
+    justifyContent: 'space-between',
+    alignItems: 'center',
+    marginBottom: tokens.spacing.xs,
+  },
+  popupMerchant: {
+    fontSize: tokens.typography.sizes.title,
+    fontWeight: tokens.typography.weights.bold,
+    flex: 1,
+    marginRight: tokens.spacing.sm,
   },
 });

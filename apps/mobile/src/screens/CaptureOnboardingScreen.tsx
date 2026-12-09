@@ -9,11 +9,13 @@ export interface CaptureOnboardingScreenProps {
   locale: AppLocale;
   hasNotificationAccess: boolean;
   isBatteryExempt: boolean;
+  canDrawOverlays: boolean;
   consentGranted: boolean;
   onSaveConsent: (granted: boolean) => Promise<void>;
   onOpenSystemSettings: () => void;
   onOpenAppDetailsSettings: () => void;
   onRequestBatteryExemption: () => void;
+  onOpenOverlaySettings: () => void;
   onBack: () => void;
 }
 
@@ -21,11 +23,13 @@ export function CaptureOnboardingScreen({
   locale,
   hasNotificationAccess,
   isBatteryExempt,
+  canDrawOverlays,
   consentGranted,
   onSaveConsent,
   onOpenSystemSettings,
   onOpenAppDetailsSettings,
   onRequestBatteryExemption,
+  onOpenOverlaySettings,
   onBack,
 }: CaptureOnboardingScreenProps) {
   const { colors } = useTheme();
@@ -157,6 +161,27 @@ export function CaptureOnboardingScreen({
             variant="secondary"
             testID="onboarding-battery-btn"
             onPress={onRequestBatteryExemption}
+          />
+        </Card>
+
+        <Card testID="onboarding-step4-overlay-card">
+          <View style={styles.stepHeader}>
+            <Text style={[styles.stepTitle, { color: colors.text }]}>
+              {t(locale, 'overlayStepTitle')}
+            </Text>
+            <Chip
+              label={canDrawOverlays ? 'ENABLED' : 'OPTIONAL'}
+              selected={canDrawOverlays}
+            />
+          </View>
+          <Text style={[styles.bullet, { color: colors.textMuted }]}>
+            {t(locale, 'overlayStepDesc')}
+          </Text>
+          <Button
+            label={t(locale, 'overlayStepBtn')}
+            variant="secondary"
+            testID="onboarding-overlay-btn"
+            onPress={onOpenOverlaySettings}
           />
         </Card>
       </ScrollView>

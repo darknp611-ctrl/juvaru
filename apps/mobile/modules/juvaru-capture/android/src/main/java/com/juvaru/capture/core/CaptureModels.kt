@@ -66,3 +66,24 @@ data class CaptureDebugLogEntry(
   val reason: String,
   val summary: String
 )
+
+data class RoutingTarget(
+  val id: String,
+  val name: String,
+  val kind: String, // "group" | "friend"
+  val participantIds: List<String>
+)
+
+data class QueuedRouteCommand(
+  val id: String,
+  val captureId: String,
+  val amountMinor: Long,
+  val currency: String,
+  val merchant: String,
+  val decision: UserDecision,
+  val targetType: String, // "personal" | "group" | "friend"
+  val targetId: String?,
+  val targetName: String?,
+  val participantIdsJson: String,
+  val createdAtMs: Long
+)

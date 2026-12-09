@@ -5,6 +5,8 @@ import android.content.Context
 import android.database.sqlite.SQLiteDatabase
 import android.database.sqlite.SQLiteOpenHelper
 import com.juvaru.capture.BuildConfig
+import org.json.JSONArray
+import org.json.JSONObject
 import java.util.Locale
 import java.util.UUID
 
@@ -40,6 +42,7 @@ class CaptureStore(context: Context) : SQLiteOpenHelper(
     )
     db.execSQL("CREATE INDEX IF NOT EXISTS idx_captures_fp ON $TABLE_CAPTURES (fingerprint)")
     createDebugLogTable(db)
+    createRouteQueueTable(db)
   }
 
   private fun createDebugLogTable(db: SQLiteDatabase) {
@@ -58,6 +61,26 @@ class CaptureStore(context: Context) : SQLiteOpenHelper(
     )
   }
 
+  private fun createRouteQueueTable(db: SQLiteDatabase) {
+    db.execSQL(
+      """
+      CREATE TABLE IF NOT EXISTS $TABLE_ROUTE_QUEUE (
+        id TEXT PRIMARY KEY,
+        capture_id TEXT NOT NULL UNIQUE,
+        amount_minor INTEGER NOT NULL,
+        currency TEXT NOT NULL,
+        merchant TEXT NOT NULL,
+        decision TEXT NOT NULL,
+        target_type TEXT NOT NULL,
+        target_id TEXT,
+        target_name TEXT,
+        participant_ids_json TEXT NOT NULL,
+        created_at_ms INTEGER NOT NULL
+      )
+      """.trimIndent()
+    )
+  }
+
   override fun onUpgrade(db: SQLiteDatabase, oldVersion: Int, newVersion: Int) {
     if (oldVersion < 2) {
       try {
@@ -66,6 +89,9 @@ class CaptureStore(context: Context) : SQLiteOpenHelper(
         // Column may already exist on dev installs.
       }
       createDebugLogTable(db)
+    }
+    if (oldVersion < 3) {
+      createRouteQueueTable(db)
     }
   }
 
@@ -122,6 +148,109 @@ class CaptureStore(context: Context) : SQLiteOpenHelper(
     val clean = currency.trim().uppercase(Locale.US).take(3).ifEmpty { "USD" }
     prefs.edit().putString(KEY_FALLBACK_CURRENCY, clean).apply()
     return clean
+  }
+
+  fun setRoutingTargetsJson(json: String) {
+    prefs.edit().putString(KEY_ROUTING_TARGETS, json).apply()
+  }
+
+  fun listRoutingTargets(): List<RoutingTarget> {
+    val raw = prefs.getString(KEY_ROUTING_TARGETS, null) ?: return emptyList()
+    return try {
+      val arr = JSONArray(raw)
+      val out = mutableListOf<RoutingTarget>()
+      for (i in 0 until arr.length()) {
+        val obj = arr.getJSONObject(i)
+        val pidsArr = obj.optJSONArray("participantIds") ?: JSONArray()
+        val pids = mutableListOf<String>()
+        for (j in 0 until pidsArr.length()) {
+          pids.add(pidsArr.getString(j))
+        }
+        out.add(
+          RoutingTarget(
+            id = obj.getString("id"),
+            name = obj.getString("name"),
+            kind = obj.getString("kind"),
+            participantIds = pids
+          )
+        )
+      }
+      out
+    } catch (_: Exception) {
+      emptyList()
+    }
+  }
+
+  @Synchronized
+  fun findCaptureById(id: String): CaptureRecord? {
+    readableDatabase.rawQuery(
+      "SELECT * FROM $TABLE_CAPTURES WHERE id = ? LIMIT 1",
+      arrayOf(id)
+    ).use { c ->
+      return if (c.moveToFirst()) readCursor(c) else null
+    }
+  }
+
+  @Synchronized
+  fun routeCaptureHeadless(
+    captureId: String,
+    decision: UserDecision,
+    targetType: String,
+    targetId: String?,
+    targetName: String?,
+    participantIds: List<String>
+  ): CaptureRecord? {
+    val capture = findCaptureById(captureId) ?: return null
+    updateDecision(captureId, decision)
+    val db = writableDatabase
+    val values = ContentValues().apply {
+      put("id", "route-$captureId")
+      put("capture_id", captureId)
+      put("amount_minor", capture.amountMinor)
+      put("currency", capture.currency)
+      put("merchant", capture.merchant)
+      put("decision", decision.name)
+      put("target_type", targetType)
+      put("target_id", targetId)
+      put("target_name", targetName)
+      put("participant_ids_json", JSONArray(participantIds).toString())
+      put("created_at_ms", System.currentTimeMillis())
+    }
+    db.insertWithOnConflict(TABLE_ROUTE_QUEUE, null, values, SQLiteDatabase.CONFLICT_REPLACE)
+    return capture.copy(decision = decision)
+  }
+
+  @Synchronized
+  fun listPendingRouteCommands(): List<QueuedRouteCommand> {
+    val list = mutableListOf<QueuedRouteCommand>()
+    readableDatabase.rawQuery(
+      "SELECT * FROM $TABLE_ROUTE_QUEUE ORDER BY created_at_ms ASC",
+      null
+    ).use { c ->
+      while (c.moveToNext()) {
+        list.add(
+          QueuedRouteCommand(
+            id = c.getString(c.getColumnIndexOrThrow("id")),
+            captureId = c.getString(c.getColumnIndexOrThrow("capture_id")),
+            amountMinor = c.getLong(c.getColumnIndexOrThrow("amount_minor")),
+            currency = c.getString(c.getColumnIndexOrThrow("currency")),
+            merchant = c.getString(c.getColumnIndexOrThrow("merchant")),
+            decision = UserDecision.valueOf(c.getString(c.getColumnIndexOrThrow("decision"))),
+            targetType = c.getString(c.getColumnIndexOrThrow("target_type")),
+            targetId = c.getString(c.getColumnIndexOrThrow("target_id")),
+            targetName = c.getString(c.getColumnIndexOrThrow("target_name")),
+            participantIdsJson = c.getString(c.getColumnIndexOrThrow("participant_ids_json")),
+            createdAtMs = c.getLong(c.getColumnIndexOrThrow("created_at_ms"))
+          )
+        )
+      }
+    }
+    return list
+  }
+
+  @Synchronized
+  fun ackRouteCommand(commandId: String): Boolean {
+    return writableDatabase.delete(TABLE_ROUTE_QUEUE, "id = ?", arrayOf(commandId)) > 0
   }
 
   @Synchronized
@@ -240,6 +369,7 @@ class CaptureStore(context: Context) : SQLiteOpenHelper(
   @Synchronized
   fun clearAll() {
     writableDatabase.delete(TABLE_CAPTURES, null, null)
+    writableDatabase.delete(TABLE_ROUTE_QUEUE, null, null)
   }
 
   @Synchronized
@@ -358,14 +488,27 @@ class CaptureStore(context: Context) : SQLiteOpenHelper(
 
   companion object {
     const val DB_NAME = "juvaru_captures.db"
-    const val DB_VERSION = 2
+    const val DB_VERSION = 3
     const val TABLE_CAPTURES = "captures"
     const val TABLE_DEBUG_LOGS = "capture_debug_log"
+    const val TABLE_ROUTE_QUEUE = "capture_route_queue"
     private const val PREFS_NAME = "juvaru_capture_prefs"
     private const val KEY_DEBUG_ALLOW_TEST_PKG = "debug_allow_test_pkg"
     private const val KEY_DIGEST_MODE_ENABLED = "digest_mode_enabled"
     private const val KEY_USER_ALLOWLIST = "user_allowlist"
     private const val KEY_USER_ALLOWLIST_SET = "user_allowlist_set"
     private const val KEY_FALLBACK_CURRENCY = "fallback_currency"
+    private const val KEY_ROUTING_TARGETS = "routing_targets_json"
+
+    fun matchRoutingTarget(query: String, targets: List<RoutingTarget>): RoutingTarget? {
+      val clean = query.trim()
+        .removePrefix("Group:")
+        .removePrefix("Person:")
+        .trim()
+        .lowercase(Locale.US)
+      if (clean.isEmpty()) return null
+      return targets.firstOrNull { it.name.trim().lowercase(Locale.US) == clean }
+        ?: targets.firstOrNull { clean.contains(it.name.trim().lowercase(Locale.US)) || it.name.trim().lowercase(Locale.US).contains(clean) }
+    }
   }
 }
