@@ -168,4 +168,43 @@ class NotificationParserTest {
     assertEquals("EUR", cFr.currency)
     assertEquals("Pharmacie Saint-Michel", cFr.merchant)
   }
+
+  @Test
+  fun parsesRealSamsungWalletFormatGmsChannelAndPartialNeedsDetails() {
+    val samsungReal = NotificationParser.parse(
+      packageName = "com.samsung.android.spay",
+      title = "SimplyCash Card from American Express",
+      text = "GOOGLE SERVICES $31.64",
+      timestampMs = 1765200200000L,
+      fallbackCurrency = "CAD"
+    )
+    assertTrue(samsungReal is ParseResult.Captured)
+    val cap = (samsungReal as ParseResult.Captured).capture
+    assertEquals(3164L, cap.amountMinor)
+    assertEquals("CAD", cap.currency)
+    assertEquals("GOOGLE SERVICES", cap.merchant)
+    assertEquals(false, cap.needsDetails)
+
+    val gmsNonPay = NotificationParser.parse(
+      packageName = "com.google.android.gms",
+      title = "Quick Share",
+      text = "Received $5.00 note",
+      timestampMs = 1765200300000L,
+      channelId = "nearby_sharing_alert"
+    )
+    assertTrue(gmsNonPay is ParseResult.Ignored)
+
+    val incomplete = NotificationParser.parse(
+      packageName = "com.scotiabank.banking",
+      title = "Scotiabank",
+      text = "Purchase transaction approved at Costco Wholesale",
+      timestampMs = 1765200400000L,
+      fallbackCurrency = "CAD"
+    )
+    assertTrue(incomplete is ParseResult.Captured)
+    val inc = (incomplete as ParseResult.Captured).capture
+    assertEquals(0L, inc.amountMinor)
+    assertEquals("Costco Wholesale", inc.merchant)
+    assertEquals(true, inc.needsDetails)
+  }
 }

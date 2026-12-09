@@ -105,13 +105,19 @@ function withJuvaruCapture(config) {
   config = withAndroidManifest(config, (cfg) => {
     const manifest = cfg.modResults;
     manifest.manifest['uses-permission'] = manifest.manifest['uses-permission'] || [];
-    const hasPostNotif = manifest.manifest['uses-permission'].some(
-      (p) => p.$['android:name'] === 'android.permission.POST_NOTIFICATIONS'
-    );
-    if (!hasPostNotif) {
-      manifest.manifest['uses-permission'].push({
-        $: { 'android:name': 'android.permission.POST_NOTIFICATIONS' },
-      });
+    for (const perm of [
+      'android.permission.POST_NOTIFICATIONS',
+      'android.permission.RECEIVE_BOOT_COMPLETED',
+      'android.permission.REQUEST_IGNORE_BATTERY_OPTIMIZATIONS',
+    ]) {
+      const exists = manifest.manifest['uses-permission'].some(
+        (p) => p.$['android:name'] === perm
+      );
+      if (!exists) {
+        manifest.manifest['uses-permission'].push({
+          $: { 'android:name': perm },
+        });
+      }
     }
 
     const app = manifest.manifest.application[0];
@@ -147,6 +153,25 @@ function withJuvaruCapture(config) {
           'android:name': recName,
           'android:exported': 'false',
         },
+      });
+    }
+    const bootRecName = 'com.juvaru.capture.JuvaruBootReceiver';
+    if (!app.receiver.some((r) => r.$['android:name'] === bootRecName)) {
+      app.receiver.push({
+        $: {
+          'android:name': bootRecName,
+          'android:enabled': 'true',
+          'android:exported': 'true',
+        },
+        'intent-filter': [
+          {
+            action: [
+              { $: { 'android:name': 'android.intent.action.BOOT_COMPLETED' } },
+              { $: { 'android:name': 'android.intent.action.LOCKED_BOOT_COMPLETED' } },
+              { $: { 'android:name': 'android.intent.action.MY_PACKAGE_REPLACED' } },
+            ],
+          },
+        ],
       });
     }
 

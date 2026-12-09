@@ -15,6 +15,13 @@ enum class UserDecision {
   IGNORED
 }
 
+enum class CaptureDebugOutcome {
+  PARSED,
+  NEEDS_DETAILS,
+  IGNORED,
+  DUPLICATE
+}
+
 data class ParsedCapture(
   val sourcePackage: String,
   val amountMinor: Long,
@@ -24,7 +31,8 @@ data class ParsedCapture(
   val status: CaptureStatus,
   val confidence: Double,
   val fingerprint: String,
-  val timestampMs: Long
+  val timestampMs: Long,
+  val needsDetails: Boolean = false
 )
 
 sealed class ParseResult {
@@ -45,5 +53,16 @@ data class CaptureRecord(
   val linkedCaptureId: String?,
   val confidence: Double,
   val createdAtMs: Long,
-  val updatedAtMs: Long
+  val updatedAtMs: Long,
+  val needsDetails: Boolean = false
+)
+
+data class CaptureDebugLogEntry(
+  val id: String,
+  val timestampMs: Long,
+  val packageName: String,
+  val channelId: String?,
+  val outcome: CaptureDebugOutcome,
+  val reason: String,
+  val summary: String
 )

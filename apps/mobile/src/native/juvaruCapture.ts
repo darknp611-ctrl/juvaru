@@ -1,13 +1,22 @@
 import { requireOptionalNativeModule } from 'expo-modules-core';
-import type { CaptureRecord, UserDecision } from '@juvaru/core';
+import type { CaptureRecord, NotificationDebugLogEntry, UserDecision } from '@juvaru/core';
 
 interface JuvaruCaptureNative {
   isDebugBuild(): boolean;
   isNotificationAccessEnabled(): boolean;
   openNotificationAccessSettings(): boolean;
+  openAppDetailsSettings?(): boolean;
+  isIgnoringBatteryOptimizations?(): boolean;
+  requestIgnoreBatteryOptimizations?(): boolean;
   isTestPackageAllowed(): boolean;
   setTestPackageAllowed(enabled: boolean): boolean;
+  getAllowlist?(): string[];
+  setAllowlist?(packages: string[]): string[];
+  getFallbackCurrency?(): string;
+  setFallbackCurrency?(currency: string): string;
   getPendingInbox(): CaptureRecord[];
+  getDebugLogs?(): NotificationDebugLogEntry[];
+  clearDebugLogs?(): boolean;
   applyDecision(captureId: string, decision: UserDecision): boolean;
   clearInbox(): boolean;
   generateRandomHexKey(): string;
@@ -26,12 +35,19 @@ interface JuvaruCaptureNative {
   ): { id: string; amountMinor: number; currency: string; merchant: string };
   scanTotalOnlyReceipt?(
     imageUri: string
-  ): Promise<{ ok: boolean; id?: string; amountMinor?: number; currency?: string; merchant?: string; reason?: string }>;
+  ): Promise<{ ok: boolean; id?: string; amountMinor?: number; currency?: string; merchant?: string; needsDetails?: boolean; reason?: string }>;
   isDigestModeEnabled?(): boolean;
   setDigestModeEnabled?(enabled: boolean): boolean;
   scanReceiptTextTotalOnly?(
     rawText: string
-  ): { ok: boolean; id?: string; amountMinor?: number; currency?: string; merchant?: string; reason?: string };
+  ): { ok: boolean; id?: string; amountMinor?: number; currency?: string; merchant?: string; needsDetails?: boolean; reason?: string };
+  scanReceiptImageUri?(
+    imageUri: string
+  ): Promise<{ ok: boolean; id?: string; amountMinor?: number; currency?: string; merchant?: string; needsDetails?: boolean; reason?: string }>;
+  addListener?(
+    eventName: string,
+    listener: (payload: { captureId?: string }) => void
+  ): { remove: () => void };
 }
 
 const nativeModule = requireOptionalNativeModule<JuvaruCaptureNative>('JuvaruCapture');
@@ -49,14 +65,45 @@ export const juvaruCapture = {
   openNotificationAccessSettings(): boolean {
     return nativeModule ? nativeModule.openNotificationAccessSettings() : false;
   },
+  openAppDetailsSettings(): boolean {
+    return nativeModule?.openAppDetailsSettings ? nativeModule.openAppDetailsSettings() : false;
+  },
+  isIgnoringBatteryOptimizations(): boolean {
+    return nativeModule?.isIgnoringBatteryOptimizations
+      ? nativeModule.isIgnoringBatteryOptimizations()
+      : true;
+  },
+  requestIgnoreBatteryOptimizations(): boolean {
+    return nativeModule?.requestIgnoreBatteryOptimizations
+      ? nativeModule.requestIgnoreBatteryOptimizations()
+      : false;
+  },
   isTestPackageAllowed(): boolean {
     return nativeModule ? nativeModule.isTestPackageAllowed() : false;
   },
   setTestPackageAllowed(enabled: boolean): boolean {
     return nativeModule ? nativeModule.setTestPackageAllowed(enabled) : false;
   },
+  getAllowlist(): string[] | null {
+    return nativeModule?.getAllowlist ? nativeModule.getAllowlist() : null;
+  },
+  setAllowlist(packages: readonly string[]): string[] {
+    return nativeModule?.setAllowlist ? nativeModule.setAllowlist([...packages]) : [...packages];
+  },
+  getFallbackCurrency(): string | null {
+    return nativeModule?.getFallbackCurrency ? nativeModule.getFallbackCurrency() : null;
+  },
+  setFallbackCurrency(currency: string): string {
+    return nativeModule?.setFallbackCurrency ? nativeModule.setFallbackCurrency(currency) : currency;
+  },
   getPendingInbox(): CaptureRecord[] {
     return nativeModule ? nativeModule.getPendingInbox() : [];
+  },
+  getDebugLogs(): NotificationDebugLogEntry[] {
+    return nativeModule?.getDebugLogs ? nativeModule.getDebugLogs() : [];
+  },
+  clearDebugLogs(): boolean {
+    return nativeModule?.clearDebugLogs ? nativeModule.clearDebugLogs() : false;
   },
   applyDecision(captureId: string, decision: UserDecision): boolean {
     return nativeModule ? nativeModule.applyDecision(captureId, decision) : false;
@@ -110,5 +157,21 @@ export const juvaruCapture = {
       return { ok: false, reason: 'native_receipt_unavailable' };
     }
     return nativeModule.scanReceiptTextTotalOnly(rawText);
+  },
+  async scanReceiptImageUri(imageUri: string) {
+    if (nativeModule?.scanReceiptImageUri) {
+      return nativeModule.scanReceiptImageUri(imageUri);
+    }
+    if (nativeModule?.scanTotalOnlyReceipt) {
+      return nativeModule.scanTotalOnlyReceipt(imageUri);
+    }
+    return { ok: false, reason: 'ocr_native_unavailable' };
+  },
+  subscribeCaptureEvents(listener: (captureId?: string) => void): () => void {
+    if (!nativeModule?.addListener) return () => {};
+    const sub = nativeModule.addListener('onCaptureEvent', (payload) => {
+      listener(payload?.captureId);
+    });
+    return () => sub.remove();
   },
 };

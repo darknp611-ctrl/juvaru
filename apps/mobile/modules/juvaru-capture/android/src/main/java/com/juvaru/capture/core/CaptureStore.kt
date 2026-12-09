@@ -5,6 +5,7 @@ import android.content.Context
 import android.database.sqlite.SQLiteDatabase
 import android.database.sqlite.SQLiteOpenHelper
 import com.juvaru.capture.BuildConfig
+import java.util.Locale
 import java.util.UUID
 
 class CaptureStore(context: Context) : SQLiteOpenHelper(
@@ -32,15 +33,40 @@ class CaptureStore(context: Context) : SQLiteOpenHelper(
         linked_capture_id TEXT,
         confidence REAL NOT NULL,
         created_at_ms INTEGER NOT NULL,
-        updated_at_ms INTEGER NOT NULL
+        updated_at_ms INTEGER NOT NULL,
+        needs_details INTEGER NOT NULL DEFAULT 0
       )
       """.trimIndent()
     )
     db.execSQL("CREATE INDEX IF NOT EXISTS idx_captures_fp ON $TABLE_CAPTURES (fingerprint)")
+    createDebugLogTable(db)
+  }
+
+  private fun createDebugLogTable(db: SQLiteDatabase) {
+    db.execSQL(
+      """
+      CREATE TABLE IF NOT EXISTS $TABLE_DEBUG_LOGS (
+        id TEXT PRIMARY KEY,
+        timestamp_ms INTEGER NOT NULL,
+        package_name TEXT NOT NULL,
+        channel_id TEXT,
+        outcome TEXT NOT NULL,
+        reason TEXT NOT NULL,
+        summary TEXT NOT NULL
+      )
+      """.trimIndent()
+    )
   }
 
   override fun onUpgrade(db: SQLiteDatabase, oldVersion: Int, newVersion: Int) {
-    // Phase 0 schema
+    if (oldVersion < 2) {
+      try {
+        db.execSQL("ALTER TABLE $TABLE_CAPTURES ADD COLUMN needs_details INTEGER NOT NULL DEFAULT 0")
+      } catch (_: Exception) {
+        // Column may already exist on dev installs.
+      }
+      createDebugLogTable(db)
+    }
   }
 
   fun isTestPackageAllowed(): Boolean {
@@ -63,6 +89,41 @@ class CaptureStore(context: Context) : SQLiteOpenHelper(
     return enabled
   }
 
+  fun getUserAllowlist(): Set<String> {
+    val saved = prefs.getStringSet(KEY_USER_ALLOWLIST, null)
+    if (saved == null || !prefs.getBoolean(KEY_USER_ALLOWLIST_SET, false)) {
+      return NotificationParser.DEFAULT_WALLET_ALLOWLIST
+    }
+    return saved.toSet()
+  }
+
+  fun setUserAllowlist(packages: Collection<String>): Set<String> {
+    val cleaned = packages.map { it.trim() }.filter { it.isNotEmpty() }.toSet()
+    prefs.edit()
+      .putStringSet(KEY_USER_ALLOWLIST, cleaned)
+      .putBoolean(KEY_USER_ALLOWLIST_SET, true)
+      .apply()
+    return cleaned
+  }
+
+  fun getFallbackCurrency(): String {
+    val saved = prefs.getString(KEY_FALLBACK_CURRENCY, null)
+    if (!saved.isNullOrBlank()) return saved.uppercase(Locale.US)
+    val country = Locale.getDefault().country.uppercase(Locale.US)
+    return when {
+      country == "CA" -> "CAD"
+      country == "GB" -> "GBP"
+      country in setOf("FR", "DE", "ES", "IT", "NL", "BE", "IE", "PT", "AT", "FI") -> "EUR"
+      else -> "USD"
+    }
+  }
+
+  fun setFallbackCurrency(currency: String): String {
+    val clean = currency.trim().uppercase(Locale.US).take(3).ifEmpty { "USD" }
+    prefs.edit().putString(KEY_FALLBACK_CURRENCY, clean).apply()
+    return clean
+  }
+
   @Synchronized
   fun countUnreviewed(): Int {
     readableDatabase.rawQuery(
@@ -74,7 +135,7 @@ class CaptureStore(context: Context) : SQLiteOpenHelper(
   }
 
   fun getEffectiveAllowlist(): Set<String> {
-    val base = NotificationParser.DEFAULT_WALLET_ALLOWLIST.toMutableSet()
+    val base = getUserAllowlist().toMutableSet()
     if (isTestPackageAllowed()) {
       base.add(NotificationParser.TEST_SHELL_PACKAGE)
     }
@@ -83,6 +144,11 @@ class CaptureStore(context: Context) : SQLiteOpenHelper(
 
   @Synchronized
   fun ingest(parsed: ParsedCapture): CaptureRecord {
+    return ingestWithOutcome(parsed).first
+  }
+
+  @Synchronized
+  fun ingestWithOutcome(parsed: ParsedCapture): Pair<CaptureRecord, Boolean> {
     val db = writableDatabase
     if (parsed.status == CaptureStatus.REFUNDED || parsed.status == CaptureStatus.REVERSED) {
       val linkedId = findMatchingOriginalId(db, parsed)
@@ -100,10 +166,11 @@ class CaptureStore(context: Context) : SQLiteOpenHelper(
         linkedCaptureId = linkedId,
         confidence = parsed.confidence,
         createdAtMs = parsed.timestampMs,
-        updatedAtMs = parsed.timestampMs
+        updatedAtMs = parsed.timestampMs,
+        needsDetails = parsed.needsDetails
       )
       insertRecord(db, record)
-      return record
+      return record to false
     }
 
     val existing = findPendingOrMatchingByFingerprint(db, parsed.fingerprint)
@@ -118,11 +185,12 @@ class CaptureStore(context: Context) : SQLiteOpenHelper(
           put("updated_at_ms", parsed.timestampMs)
         }
         db.update(TABLE_CAPTURES, values, "id = ?", arrayOf(existing.id))
-        return existing.copy(
+        val updated = existing.copy(
           status = parsed.status,
           confidence = maxOf(existing.confidence, parsed.confidence),
           updatedAtMs = parsed.timestampMs
         )
+        return updated to true
       }
     }
 
@@ -139,10 +207,11 @@ class CaptureStore(context: Context) : SQLiteOpenHelper(
       linkedCaptureId = null,
       confidence = parsed.confidence,
       createdAtMs = parsed.timestampMs,
-      updatedAtMs = parsed.timestampMs
+      updatedAtMs = parsed.timestampMs,
+      needsDetails = parsed.needsDetails
     )
     insertRecord(db, created)
-    return created
+    return created to false
   }
 
   @Synchronized
@@ -160,9 +229,9 @@ class CaptureStore(context: Context) : SQLiteOpenHelper(
     readableDatabase.rawQuery(
       "SELECT * FROM $TABLE_CAPTURES ORDER BY created_at_ms DESC",
       null
-    ).use { cursor ->
-      while (cursor.moveToNext()) {
-        list.add(readCursor(cursor))
+    ).use { c ->
+      while (c.moveToNext()) {
+        list.add(readCursor(c))
       }
     }
     return list
@@ -171,6 +240,53 @@ class CaptureStore(context: Context) : SQLiteOpenHelper(
   @Synchronized
   fun clearAll() {
     writableDatabase.delete(TABLE_CAPTURES, null, null)
+  }
+
+  @Synchronized
+  fun appendDebugLog(entry: CaptureDebugLogEntry) {
+    val db = writableDatabase
+    val values = ContentValues().apply {
+      put("id", entry.id)
+      put("timestamp_ms", entry.timestampMs)
+      put("package_name", entry.packageName)
+      put("channel_id", entry.channelId)
+      put("outcome", entry.outcome.name)
+      put("reason", entry.reason)
+      put("summary", entry.summary.take(120))
+    }
+    db.insertWithOnConflict(TABLE_DEBUG_LOGS, null, values, SQLiteDatabase.CONFLICT_REPLACE)
+    db.execSQL(
+      "DELETE FROM $TABLE_DEBUG_LOGS WHERE id NOT IN (SELECT id FROM $TABLE_DEBUG_LOGS ORDER BY timestamp_ms DESC LIMIT 120)"
+    )
+  }
+
+  @Synchronized
+  fun listDebugLogs(): List<CaptureDebugLogEntry> {
+    val list = mutableListOf<CaptureDebugLogEntry>()
+    readableDatabase.rawQuery(
+      "SELECT * FROM $TABLE_DEBUG_LOGS ORDER BY timestamp_ms DESC LIMIT 120",
+      null
+    ).use { c ->
+      while (c.moveToNext()) {
+        list.add(
+          CaptureDebugLogEntry(
+            id = c.getString(c.getColumnIndexOrThrow("id")),
+            timestampMs = c.getLong(c.getColumnIndexOrThrow("timestamp_ms")),
+            packageName = c.getString(c.getColumnIndexOrThrow("package_name")),
+            channelId = c.getString(c.getColumnIndexOrThrow("channel_id")),
+            outcome = CaptureDebugOutcome.valueOf(c.getString(c.getColumnIndexOrThrow("outcome"))),
+            reason = c.getString(c.getColumnIndexOrThrow("reason")),
+            summary = c.getString(c.getColumnIndexOrThrow("summary"))
+          )
+        )
+      }
+    }
+    return list
+  }
+
+  @Synchronized
+  fun clearDebugLogs() {
+    writableDatabase.delete(TABLE_DEBUG_LOGS, null, null)
   }
 
   private fun insertRecord(db: SQLiteDatabase, r: CaptureRecord) {
@@ -188,6 +304,7 @@ class CaptureStore(context: Context) : SQLiteOpenHelper(
       put("confidence", r.confidence)
       put("created_at_ms", r.createdAtMs)
       put("updated_at_ms", r.updatedAtMs)
+      put("needs_details", if (r.needsDetails) 1 else 0)
     }
     db.insertOrThrow(TABLE_CAPTURES, null, values)
   }
@@ -219,6 +336,8 @@ class CaptureStore(context: Context) : SQLiteOpenHelper(
   }
 
   private fun readCursor(c: android.database.Cursor): CaptureRecord {
+    val needsCol = c.getColumnIndex("needs_details")
+    val needsDetails = if (needsCol >= 0) c.getInt(needsCol) == 1 else false
     return CaptureRecord(
       id = c.getString(c.getColumnIndexOrThrow("id")),
       fingerprint = c.getString(c.getColumnIndexOrThrow("fingerprint")),
@@ -232,16 +351,21 @@ class CaptureStore(context: Context) : SQLiteOpenHelper(
       linkedCaptureId = c.getString(c.getColumnIndexOrThrow("linked_capture_id")),
       confidence = c.getDouble(c.getColumnIndexOrThrow("confidence")),
       createdAtMs = c.getLong(c.getColumnIndexOrThrow("created_at_ms")),
-      updatedAtMs = c.getLong(c.getColumnIndexOrThrow("updated_at_ms"))
+      updatedAtMs = c.getLong(c.getColumnIndexOrThrow("updated_at_ms")),
+      needsDetails = needsDetails
     )
   }
 
   companion object {
     const val DB_NAME = "juvaru_captures.db"
-    const val DB_VERSION = 1
+    const val DB_VERSION = 2
     const val TABLE_CAPTURES = "captures"
+    const val TABLE_DEBUG_LOGS = "capture_debug_log"
     private const val PREFS_NAME = "juvaru_capture_prefs"
     private const val KEY_DEBUG_ALLOW_TEST_PKG = "debug_allow_test_pkg"
     private const val KEY_DIGEST_MODE_ENABLED = "digest_mode_enabled"
+    private const val KEY_USER_ALLOWLIST = "user_allowlist"
+    private const val KEY_USER_ALLOWLIST_SET = "user_allowlist_set"
+    private const val KEY_FALLBACK_CURRENCY = "fallback_currency"
   }
 }

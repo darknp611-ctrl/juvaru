@@ -10,11 +10,19 @@ object NotificationParser {
 
   val DEFAULT_WALLET_ALLOWLIST = setOf(
     "com.google.android.apps.walletnfcrel",
+    "com.google.android.gms",
     "com.samsung.android.spay",
+    "com.scotiabank.banking",
     "com.paypal.android.p2pmobile",
     "com.chase.sig.android",
     "net.bnpparibas.mescomptes",
     "com.rbc.mobile.android"
+  )
+
+  private val gmsPayChannelRegex = Regex("""pay|wallet|gpay""", RegexOption.IGNORE_CASE)
+  private val genericTitleRegex = Regex(
+    """^(?:google wallet|samsung wallet|samsung pay|paypal|chase|bnp paribas|rbc mobile|scotiabank|simplycash|payment|notification)$""",
+    RegexOption.IGNORE_CASE
   )
 
   private val negativeRules: List<Pair<String, Regex>> = listOf(
@@ -65,6 +73,14 @@ object NotificationParser {
     """\b(?:with|using|on|par|avec)\s+(?:visa|mastercard|amex|card|carte).*$""",
     RegexOption.IGNORE_CASE
   )
+  private val beforeAmountMerchantRegex = Regex(
+    """^([A-Za-zÀ-ÖØ-öø-ÿ][A-Za-z0-9À-ÖØ-öø-ÿ'&.\- ]{1,45}?)\s+(?:CA\$|CAD|US\$|USD|\$|£|GBP|€|EUR)\s*[0-9]+(?:[.,][0-9]{2})""",
+    RegexOption.IGNORE_CASE
+  )
+  private val afterAmountMerchantRegex = Regex(
+    """(?:CA\$|CAD|US\$|USD|\$|£|GBP|€|EUR)\s*[0-9]+(?:[.,][0-9]{2})\s*(?:[-•|:]|\bat\b)\s*([A-Za-zÀ-ÖØ-öø-ÿ][A-Za-z0-9À-ÖØ-öø-ÿ'&.\- ]{1,45})""",
+    RegexOption.IGNORE_CASE
+  )
   private val parenCardStripRegex = Regex("""\((?:card|carte).*?\)""", RegexOption.IGNORE_CASE)
   private val maskedDigitsStripRegex = Regex("""(?:•{2,4}|\*)\s*\d{4}.*$""", RegexOption.IGNORE_CASE)
   private val endingInStripRegex = Regex("""\bending in\s+\d{4}.*$""", RegexOption.IGNORE_CASE)
@@ -101,10 +117,16 @@ object NotificationParser {
     title: String,
     text: String,
     timestampMs: Long,
-    allowlist: Set<String> = DEFAULT_WALLET_ALLOWLIST
+    allowlist: Set<String> = DEFAULT_WALLET_ALLOWLIST,
+    channelId: String? = null,
+    fallbackCurrency: String = "USD"
   ): ParseResult {
     if (!allowlist.contains(packageName)) {
       return ParseResult.Ignored("not-allowlisted")
+    }
+
+    if (packageName == "com.google.android.gms" && !channelId.isNullOrBlank() && !gmsPayChannelRegex.containsMatchIn(channelId)) {
+      return ParseResult.Ignored("non-payment")
     }
 
     val combined = "$title $text".trim()
@@ -114,26 +136,41 @@ object NotificationParser {
       }
     }
 
-    if (!paymentCueRegex.containsMatchIn(text)) {
+    var amountPair: Pair<Long, String>? = null
+    for (source in listOf(text, combined)) {
+      val candidate = extractAmountAndCurrency(source, fallbackCurrency)
+      if (candidate != null && candidate.first > 0L) {
+        amountPair = candidate
+        break
+      }
+    }
+
+    val hasCue = paymentCueRegex.containsMatchIn(combined)
+    if (amountPair == null && !hasCue) {
       return ParseResult.Ignored("non-payment")
     }
 
-    val (amountMinor, currency) = extractAmountAndCurrency(text)
-      ?: return ParseResult.Ignored("non-payment")
-
-    if (amountMinor <= 0L) {
-      return ParseResult.Ignored("non-payment")
+    val amountMinor = amountPair?.first ?: 0L
+    val currency = amountPair?.second ?: fallbackCurrency.uppercase(Locale.US)
+    var merchant = extractMerchant(text, title)
+    var needsDetails = amountMinor <= 0L || merchant == "Unknown Merchant"
+    if (merchant == "Unknown Merchant") {
+      merchant = "Needs details"
+      needsDetails = true
     }
 
-    val merchant = extractMerchant(text)
-    val cardLast4 = cardLast4Regex.find(text)?.groupValues?.getOrNull(1)
-    val status = detectStatus(text)
+    val cardLast4 = cardLast4Regex.find(combined)?.groupValues?.getOrNull(1)
+    val status = detectStatus(combined)
 
-    val rawConfidence =
-      (if (merchant != "Unknown Merchant") 0.5 else 0.25) +
-      (if (cardLast4 != null) 0.25 else 0.15) +
-      0.25
-    val confidence = (rawConfidence.coerceAtMost(1.0) * 100.0).roundToInt() / 100.0
+    val confidence = if (needsDetails) {
+      0.45
+    } else {
+      val rawConfidence =
+        (if (merchant != "Needs details") 0.5 else 0.25) +
+        (if (cardLast4 != null) 0.25 else 0.15) +
+        0.25
+      (rawConfidence.coerceAtMost(1.0) * 100.0).roundToInt() / 100.0
+    }
 
     val fingerprint = computeFingerprint(
       cardLast4 = cardLast4,
@@ -153,20 +190,21 @@ object NotificationParser {
         status = status,
         confidence = confidence,
         fingerprint = fingerprint,
-        timestampMs = timestampMs
+        timestampMs = timestampMs,
+        needsDetails = needsDetails
       )
     )
   }
 
-  private fun extractAmountAndCurrency(text: String): Pair<Long, String>? {
+  private fun extractAmountAndCurrency(text: String, fallbackCurrency: String = "USD"): Pair<Long, String>? {
     prefixAmountRegex.find(text)?.let { m ->
-      val curr = resolveCurrency(m.groupValues[1], text)
+      val curr = resolveCurrency(m.groupValues[1], text, fallbackCurrency)
       val minor = parseMinor(m.groupValues[2])
       return minor to curr
     }
     suffixAmountRegex.find(text)?.let { m ->
       val minor = parseMinor(m.groupValues[1])
-      val curr = resolveCurrency(m.groupValues[2], text)
+      val curr = resolveCurrency(m.groupValues[2], text, fallbackCurrency)
       return minor to curr
     }
     return null
@@ -179,14 +217,18 @@ object NotificationParser {
     return whole * 100L + frac
   }
 
-  private fun resolveCurrency(tokenRaw: String, fullText: String): String {
+  private fun resolveCurrency(tokenRaw: String, fullText: String, fallbackCurrency: String = "USD"): String {
     return when (tokenRaw.trim().uppercase(Locale.US)) {
       "CA$", "CAD", "$ CAD" -> "CAD"
       "US$", "USD" -> "USD"
       "€", "EUR" -> "EUR"
       "£", "GBP" -> "GBP"
-      "$" -> if (Regex("""\bCAD\b""", RegexOption.IGNORE_CASE).containsMatchIn(fullText)) "CAD" else "USD"
-      else -> "USD"
+      "$" -> if (Regex("""\bCAD\b""", RegexOption.IGNORE_CASE).containsMatchIn(fullText)) {
+        "CAD"
+      } else {
+        fallbackCurrency.trim().uppercase(Locale.US).ifEmpty { "USD" }
+      }
+      else -> fallbackCurrency.trim().uppercase(Locale.US).ifEmpty { "USD" }
     }
   }
 
@@ -199,16 +241,34 @@ object NotificationParser {
     }
   }
 
-  private fun extractMerchant(text: String): String {
+  private fun cleanExtractedMerchant(raw: String): String {
+    return raw
+      .replace(trailingCardStripRegex, "")
+      .replace(parenCardStripRegex, "")
+      .replace(maskedDigitsStripRegex, "")
+      .replace(endingInStripRegex, "")
+      .trim()
+  }
+
+  private fun extractMerchant(text: String, title: String = ""): String {
     for (p in merchantPatterns) {
       val m = p.find(text) ?: continue
-      val cleaned = m.groupValues[1]
-        .replace(trailingCardStripRegex, "")
-        .replace(parenCardStripRegex, "")
-        .replace(maskedDigitsStripRegex, "")
-        .replace(endingInStripRegex, "")
-        .trim()
+      val cleaned = cleanExtractedMerchant(m.groupValues[1])
       if (cleaned.isNotEmpty()) return cleaned
+    }
+    beforeAmountMerchantRegex.find(text)?.let { m ->
+      val cleaned = cleanExtractedMerchant(m.groupValues[1])
+      if (cleaned.isNotEmpty() && !Regex("""^(?:total|amount|paid|spent|purchase)$""", RegexOption.IGNORE_CASE).containsMatchIn(cleaned)) {
+        return cleaned
+      }
+    }
+    afterAmountMerchantRegex.find(text)?.let { m ->
+      val cleaned = cleanExtractedMerchant(m.groupValues[1])
+      if (cleaned.isNotEmpty()) return cleaned
+    }
+    val trimmedTitle = title.trim()
+    if (trimmedTitle.isNotEmpty() && !genericTitleRegex.containsMatchIn(trimmedTitle) && !Regex("""\bcard\b""", RegexOption.IGNORE_CASE).containsMatchIn(trimmedTitle)) {
+      return trimmedTitle.take(45)
     }
     return "Unknown Merchant"
   }

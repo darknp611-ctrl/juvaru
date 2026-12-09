@@ -1,8 +1,16 @@
 package com.juvaru.capture
 
 import android.content.ComponentName
+import android.content.Context
 import android.content.Intent
+import android.net.Uri
+import android.os.Build
+import android.os.PowerManager
 import android.provider.Settings
+import com.google.android.gms.tasks.Tasks
+import com.google.mlkit.vision.common.InputImage
+import com.google.mlkit.vision.text.TextRecognition
+import com.google.mlkit.vision.text.latin.TextRecognizerOptions
 import com.juvaru.capture.core.CaptureStore
 import com.juvaru.capture.core.NotificationParser
 import com.juvaru.capture.core.ParseResult
@@ -18,6 +26,22 @@ class JuvaruCaptureModule : Module() {
 
   override fun definition() = ModuleDefinition {
     Name("JuvaruCapture")
+
+    Events("onCaptureEvent")
+
+    OnCreate {
+      CaptureEventBridge.listener = { captureId ->
+        try {
+          sendEvent("onCaptureEvent", mapOf("captureId" to captureId))
+        } catch (_: Exception) {
+          // React bridge may not be attached yet.
+        }
+      }
+    }
+
+    OnDestroy {
+      CaptureEventBridge.listener = null
+    }
 
     Function("isDebugBuild") {
       BuildConfig.DEBUG
@@ -40,12 +64,53 @@ class JuvaruCaptureModule : Module() {
       true
     }
 
+    Function("openAppDetailsSettings") {
+      val intent = Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS).apply {
+        data = Uri.fromParts("package", context.packageName, null)
+        addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+      }
+      context.startActivity(intent)
+      true
+    }
+
+    Function("isIgnoringBatteryOptimizations") {
+      if (Build.VERSION.SDK_INT < Build.VERSION_CODES.M) return@Function true
+      val pm = context.getSystemService(Context.POWER_SERVICE) as? PowerManager ?: return@Function false
+      pm.isIgnoringBatteryOptimizations(context.packageName)
+    }
+
+    Function("requestIgnoreBatteryOptimizations") {
+      if (Build.VERSION.SDK_INT < Build.VERSION_CODES.M) return@Function true
+      val intent = Intent(Settings.ACTION_REQUEST_IGNORE_BATTERY_OPTIMIZATIONS).apply {
+        data = Uri.parse("package:${context.packageName}")
+        addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+      }
+      context.startActivity(intent)
+      true
+    }
+
     Function("isTestPackageAllowed") {
       CaptureStore(context).isTestPackageAllowed()
     }
 
     Function("setTestPackageAllowed") { enabled: Boolean ->
       CaptureStore(context).setTestPackageAllowed(enabled)
+    }
+
+    Function("getAllowlist") {
+      CaptureStore(context).getUserAllowlist().sorted()
+    }
+
+    Function("setAllowlist") { packages: List<String> ->
+      CaptureStore(context).setUserAllowlist(packages).sorted()
+    }
+
+    Function("getFallbackCurrency") {
+      CaptureStore(context).getFallbackCurrency()
+    }
+
+    Function("setFallbackCurrency") { currency: String ->
+      CaptureStore(context).setFallbackCurrency(currency)
     }
 
     Function("getPendingInbox") {
@@ -63,9 +128,29 @@ class JuvaruCaptureModule : Module() {
           "linkedCaptureId" to r.linkedCaptureId,
           "confidence" to r.confidence,
           "createdAtMs" to r.createdAtMs.toDouble(),
-          "updatedAtMs" to r.updatedAtMs.toDouble()
+          "updatedAtMs" to r.updatedAtMs.toDouble(),
+          "needsDetails" to r.needsDetails
         )
       }
+    }
+
+    Function("getDebugLogs") {
+      CaptureStore(context).listDebugLogs().map { d ->
+        mapOf(
+          "id" to d.id,
+          "timestampMs" to d.timestampMs.toDouble(),
+          "packageName" to d.packageName,
+          "channelId" to d.channelId,
+          "outcome" to d.outcome.name,
+          "reason" to d.reason,
+          "summary" to d.summary
+        )
+      }
+    }
+
+    Function("clearDebugLogs") {
+      CaptureStore(context).clearDebugLogs()
+      true
     }
 
     Function("applyDecision") { captureId: String, decision: String ->
@@ -121,13 +206,49 @@ class JuvaruCaptureModule : Module() {
             "id" to record.id,
             "amountMinor" to record.amountMinor.toDouble(),
             "currency" to record.currency,
-            "merchant" to record.merchant
+            "merchant" to record.merchant,
+            "needsDetails" to record.needsDetails
           )
         }
         is ParseResult.Ignored -> mapOf(
           "ok" to false,
           "reason" to res.reason
         )
+      }
+    }
+
+    AsyncFunction("scanReceiptImageUri") { uriString: String ->
+      val recognizer = TextRecognition.getClient(TextRecognizerOptions.DEFAULT_OPTIONS)
+      try {
+        val image = InputImage.fromFilePath(context, Uri.parse(uriString))
+        val visionText = Tasks.await(recognizer.process(image))
+        // Raw recognized receipt text stays only in RAM during parse and is discarded immediately.
+        val rawText = visionText.text
+        val now = System.currentTimeMillis()
+        when (val res = NotificationParser.parseReceiptTotalOnly(rawText, now)) {
+          is ParseResult.Captured -> {
+            val record = CaptureStore(context).ingest(res.capture)
+            mapOf(
+              "ok" to true,
+              "id" to record.id,
+              "amountMinor" to record.amountMinor.toDouble(),
+              "currency" to record.currency,
+              "merchant" to record.merchant,
+              "needsDetails" to record.needsDetails
+            )
+          }
+          is ParseResult.Ignored -> mapOf(
+            "ok" to false,
+            "reason" to res.reason
+          )
+        }
+      } catch (e: Exception) {
+        mapOf(
+          "ok" to false,
+          "reason" to (e.message ?: "ocr_failed")
+        )
+      } finally {
+        recognizer.close()
       }
     }
   }
