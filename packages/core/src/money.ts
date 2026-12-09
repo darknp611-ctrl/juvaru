@@ -1,4 +1,31 @@
 export const DEFAULT_EXCHANGE_RATE_MICROS = 1_000_000;
+export const SUPPORTED_CURRENCIES = ['CAD', 'USD', 'EUR', 'GBP'] as const;
+export type SupportedCurrency = (typeof SUPPORTED_CURRENCIES)[number];
+
+/**
+ * Resolves a default 3-letter ISO currency code from a BCP-47 device locale.
+ */
+export function detectDeviceDefaultCurrency(localeOverride?: string): SupportedCurrency {
+  let locale = localeOverride;
+  if (!locale) {
+    try {
+      locale = Intl.DateTimeFormat().resolvedOptions().locale;
+    } catch {
+      locale = 'en-US';
+    }
+  }
+  const upper = locale.trim().toUpperCase().replaceAll('_', '-');
+  if (upper.endsWith('-CA') || upper === 'FR-CA' || upper === 'EN-CA') return 'CAD';
+  if (upper.endsWith('-GB') || upper === 'EN-GB') return 'GBP';
+  if (
+    /-(FR|DE|ES|IT|NL|BE|IE|PT|AT|FI|GR|LU)\b/.test(upper) ||
+    upper === 'FR' ||
+    upper === 'DE'
+  ) {
+    return 'EUR';
+  }
+  return 'USD';
+}
 
 export interface Money {
   readonly amountMinor: number;
