@@ -152,227 +152,236 @@ function JuvaruAppShell() {
   const currentRoute = routeStack[routeStack.length - 1];
 
   const refreshAll = useCallback(async () => {
-    const session = await getCurrentSession();
-    const userId = session?.user?.id ?? LOCAL_USER_ID;
-    const authEmail = session?.user?.email ?? null;
-    const homeCurrency = await getLocalHomeCurrency();
-    const defaultSpace = await getOrCreateDefaultPersonalSpace(userId, homeCurrency);
-    await runDueRecurringRules(Date.now());
+    try {
+      const session = await getCurrentSession();
+      const userId = session?.user?.id ?? LOCAL_USER_ID;
+      const authEmail = session?.user?.email ?? null;
+      const homeCurrency = await getLocalHomeCurrency();
+      const defaultSpace = await getOrCreateDefaultPersonalSpace(userId, homeCurrency);
+      await runDueRecurringRules(Date.now());
 
-    if (juvaruCapture.isAvailable()) {
-      const routeCmds = juvaruCapture.getPendingRouteCommands();
-      for (const cmd of routeCmds) {
-        if (cmd.targetType === 'personal') {
-          await appendLocalPersonalEntry({
-            id: createUuidV4(),
-            idempotencyKey: `capture-route-${cmd.captureId}`,
-            spaceId: defaultSpace.id,
-            amountMinor: cmd.amountMinor,
-            currency: cmd.currency,
-            category: 'Captured',
-            merchant: cmd.merchant,
-            monthKey: currentMonthKey(cmd.createdAtMs),
-            isReimbursable: false,
-            reimbursementStatus: 'none',
-            isMonthClosing: false,
-            createdAtMs: cmd.createdAtMs,
-          });
-          await learnLocalMerchantRule({
-            merchant: cmd.merchant,
-            category: 'Captured',
-            defaultDecision: 'PERSONAL',
-          });
-        } else if (cmd.targetId && cmd.amountMinor > 0) {
-          let pIds: string[] = [];
-          try {
-            pIds = JSON.parse(cmd.participantIdsJson) as string[];
-          } catch {
-            pIds = [];
-          }
-          const uniqueParticipants = Array.from(new Set([userId, ...pIds]));
-          if (uniqueParticipants.length >= 2) {
-            await appendLocalLedgerEntry({
+      if (juvaruCapture.isAvailable()) {
+        const routeCmds = juvaruCapture.getPendingRouteCommands();
+        for (const cmd of routeCmds) {
+          if (cmd.targetType === 'personal') {
+            await appendLocalPersonalEntry({
               id: createUuidV4(),
               idempotencyKey: `capture-route-${cmd.captureId}`,
-              kind: 'EXPENSE',
-              groupId: cmd.targetType === 'group' ? cmd.targetId : null,
-              friendLinkId: cmd.targetType === 'friend' ? cmd.targetId : null,
-              createdBy: userId,
+              spaceId: defaultSpace.id,
               amountMinor: cmd.amountMinor,
               currency: cmd.currency,
-              exchangeRateMicros: DEFAULT_EXCHANGE_RATE_MICROS,
-              baseCurrency: homeCurrency,
-              splitType: 'equal',
-              payers: [{ participantId: userId, paidMinor: cmd.amountMinor }],
-              splits: splitEqual(cmd.amountMinor, uniqueParticipants),
-              description: cmd.merchant,
-              version: 1,
+              category: 'Captured',
+              merchant: cmd.merchant,
+              monthKey: currentMonthKey(cmd.createdAtMs),
+              isReimbursable: false,
+              reimbursementStatus: 'none',
+              isMonthClosing: false,
               createdAtMs: cmd.createdAtMs,
             });
             await learnLocalMerchantRule({
               merchant: cmd.merchant,
-              category: 'Shared',
-              defaultDecision: 'SHARED',
-              targetGroupId: cmd.targetType === 'group' ? cmd.targetId : null,
+              category: 'Captured',
+              defaultDecision: 'PERSONAL',
             });
+          } else if (cmd.targetId && cmd.amountMinor > 0) {
+            let pIds: string[] = [];
+            try {
+              pIds = JSON.parse(cmd.participantIdsJson) as string[];
+            } catch {
+              pIds = [];
+            }
+            const uniqueParticipants = Array.from(new Set([userId, ...pIds]));
+            if (uniqueParticipants.length >= 2) {
+              await appendLocalLedgerEntry({
+                id: createUuidV4(),
+                idempotencyKey: `capture-route-${cmd.captureId}`,
+                kind: 'EXPENSE',
+                groupId: cmd.targetType === 'group' ? cmd.targetId : null,
+                friendLinkId: cmd.targetType === 'friend' ? cmd.targetId : null,
+                createdBy: userId,
+                amountMinor: cmd.amountMinor,
+                currency: cmd.currency,
+                exchangeRateMicros: DEFAULT_EXCHANGE_RATE_MICROS,
+                baseCurrency: homeCurrency,
+                splitType: 'equal',
+                payers: [{ participantId: userId, paidMinor: cmd.amountMinor }],
+                splits: splitEqual(cmd.amountMinor, uniqueParticipants),
+                description: cmd.merchant,
+                version: 1,
+                createdAtMs: cmd.createdAtMs,
+              });
+              await learnLocalMerchantRule({
+                merchant: cmd.merchant,
+                category: 'Shared',
+                defaultDecision: 'SHARED',
+                targetGroupId: cmd.targetType === 'group' ? cmd.targetId : null,
+              });
+            }
+          }
+          juvaruCapture.ackRouteCommand(cmd.id);
+        }
+      }
+
+      const [
+        groups,
+        groupMembers,
+        friends,
+        ledgerEntries,
+        personalSpaces,
+        personalEntries,
+        consents,
+        allowlist,
+        outbox,
+        locale,
+        budgets,
+        recurringRules,
+        merchantRules,
+        balanceLinks,
+        supplementalCaptures,
+        digestSettings,
+        firstLaunchGuideDone,
+      ] = await Promise.all([
+        listLocalGroups(),
+        listLocalGroupMembers(),
+        listLocalFriends(),
+        listLocalLedgerEntries(),
+        listLocalPersonalSpaces(),
+        listLocalPersonalEntries(),
+        listLocalConsents(),
+        getLocalAllowlist(),
+        listAllOutbox(),
+        getLocalLocale(),
+        listLocalBudgets(),
+        listLocalRecurringRules(),
+        listLocalMerchantRules(),
+        listLocalBalanceLinks(),
+        listLocalSupplementalCaptures(),
+        getLocalDigestSettings(),
+        getFirstLaunchGuideDone(),
+      ]);
+
+      if (juvaruCapture.isAvailable()) {
+        juvaruCapture.setDigestModeEnabled(digestSettings.enabled);
+        juvaruCapture.setFallbackCurrency(homeCurrency);
+        juvaruCapture.setAllowlist(allowlist);
+        const groupUsage = new Map<string, number>();
+        const friendUsage = new Map<string, number>();
+        for (const entry of ledgerEntries) {
+          if (entry.kind === 'DELETE') continue;
+          if (entry.groupId) {
+            groupUsage.set(entry.groupId, (groupUsage.get(entry.groupId) ?? 0) + 1);
+          }
+          if (entry.friendLinkId) {
+            friendUsage.set(entry.friendLinkId, (friendUsage.get(entry.friendLinkId) ?? 0) + 1);
           }
         }
-        juvaruCapture.ackRouteCommand(cmd.id);
+        const sortedGroups = [...groups]
+          .filter((g) => !g.archivedAt)
+          .sort((a, b) => (groupUsage.get(b.id) ?? 0) - (groupUsage.get(a.id) ?? 0));
+        const sortedFriends = [...friends].sort(
+          (a, b) => (friendUsage.get(b.id) ?? 0) - (friendUsage.get(a.id) ?? 0)
+        );
+        const routingTargets = [
+          ...sortedGroups.map((g) => ({
+            id: g.id,
+            name: g.name,
+            kind: 'group' as const,
+            participantIds: groupMembers
+              .filter((m) => m.groupId === g.id)
+              .map((m) => m.userId ?? m.id),
+          })),
+          ...sortedFriends.map((f) => ({
+            id: f.id,
+            name: f.displayName,
+            kind: 'friend' as const,
+            participantIds: [userId, f.id],
+          })),
+        ];
+        juvaruCapture.setRoutingTargets(routingTargets);
       }
-    }
 
-    const [
-      groups,
-      groupMembers,
-      friends,
-      ledgerEntries,
-      personalSpaces,
-      personalEntries,
-      consents,
-      allowlist,
-      outbox,
-      locale,
-      budgets,
-      recurringRules,
-      merchantRules,
-      balanceLinks,
-      supplementalCaptures,
-      digestSettings,
-      firstLaunchGuideDone,
-    ] = await Promise.all([
-      listLocalGroups(),
-      listLocalGroupMembers(),
-      listLocalFriends(),
-      listLocalLedgerEntries(),
-      listLocalPersonalSpaces(),
-      listLocalPersonalEntries(),
-      listLocalConsents(),
-      getLocalAllowlist(),
-      listAllOutbox(),
-      getLocalLocale(),
-      listLocalBudgets(),
-      listLocalRecurringRules(),
-      listLocalMerchantRules(),
-      listLocalBalanceLinks(),
-      listLocalSupplementalCaptures(),
-      getLocalDigestSettings(),
-      getFirstLaunchGuideDone(),
-    ]);
+      const nativeCaptures = juvaruCapture.getPendingInbox();
+      const seenIds = new Set(nativeCaptures.map((c) => c.id));
+      const mergedCaptures = [
+        ...supplementalCaptures.filter((c) => !seenIds.has(c.id)),
+        ...nativeCaptures,
+      ].sort((a, b) => b.createdAtMs - a.createdAtMs);
 
-    if (juvaruCapture.isAvailable()) {
-      juvaruCapture.setDigestModeEnabled(digestSettings.enabled);
-      juvaruCapture.setFallbackCurrency(homeCurrency);
-      juvaruCapture.setAllowlist(allowlist);
-      const groupUsage = new Map<string, number>();
-      const friendUsage = new Map<string, number>();
-      for (const entry of ledgerEntries) {
-        if (entry.kind === 'DELETE') continue;
-        if (entry.groupId) {
-          groupUsage.set(entry.groupId, (groupUsage.get(entry.groupId) ?? 0) + 1);
+      if (seenCaptureIdsRef.current === null) {
+        // Seed baseline IDs on cold boot so existing items don't auto-pop modal over startup tests.
+        seenCaptureIdsRef.current = new Set(mergedCaptures.map((c) => c.id));
+      } else {
+        const newlyArrived = mergedCaptures.find(
+          (c) =>
+            c.decision === 'UNREVIEWED' &&
+            !seenCaptureIdsRef.current?.has(c.id) &&
+            !dismissedPopupIdsRef.current.has(c.id)
+        );
+        for (const c of mergedCaptures) {
+          seenCaptureIdsRef.current.add(c.id);
         }
-        if (entry.friendLinkId) {
-          friendUsage.set(entry.friendLinkId, (friendUsage.get(entry.friendLinkId) ?? 0) + 1);
+        if (newlyArrived) {
+          setActivePopupCaptureId(newlyArrived.id);
         }
       }
-      const sortedGroups = [...groups]
-        .filter((g) => !g.archivedAt)
-        .sort((a, b) => (groupUsage.get(b.id) ?? 0) - (groupUsage.get(a.id) ?? 0));
-      const sortedFriends = [...friends].sort(
-        (a, b) => (friendUsage.get(b.id) ?? 0) - (friendUsage.get(a.id) ?? 0)
-      );
-      const routingTargets = [
-        ...sortedGroups.map((g) => ({
-          id: g.id,
-          name: g.name,
-          kind: 'group' as const,
-          participantIds: groupMembers
-            .filter((m) => m.groupId === g.id)
-            .map((m) => m.userId ?? m.id),
-        })),
-        ...sortedFriends.map((f) => ({
-          id: f.id,
-          name: f.displayName,
-          kind: 'friend' as const,
-          participantIds: [userId, f.id],
-        })),
-      ];
-      juvaruCapture.setRoutingTargets(routingTargets);
-    }
 
-    const nativeCaptures = juvaruCapture.getPendingInbox();
-    const seenIds = new Set(nativeCaptures.map((c) => c.id));
-    const mergedCaptures = [
-      ...supplementalCaptures.filter((c) => !seenIds.has(c.id)),
-      ...nativeCaptures,
-    ].sort((a, b) => b.createdAtMs - a.createdAtMs);
+      setData({
+        currentUserId: userId,
+        currentUserName: authEmail ? authEmail.split('@')[0] : LOCAL_USER_NAME,
+        authEmail,
+        groups,
+        groupMembers,
+        friends,
+        ledgerEntries,
+        personalSpaces,
+        personalEntries,
+        consents,
+        allowlist,
+        pendingOutboxCount: outbox.filter((o) => o.status === 'PENDING').length,
+        conflictOutboxCount: outbox.filter((o) => o.status === 'CONFLICT').length,
+        captures: mergedCaptures,
+        hasNotificationAccess: juvaruCapture.isNotificationAccessEnabled(),
+        isDebugBuild: juvaruCapture.isDebugBuild(),
+        testPkgAllowed: juvaruCapture.isTestPackageAllowed(),
+        signedConfigVersion: juvaruCapture.getParserConfigVersion(),
+        locale,
+        homeCurrency,
+        isBatteryExempt: juvaruCapture.isIgnoringBatteryOptimizations(),
+        canDrawOverlays: juvaruCapture.canDrawOverlays(),
+        debugLogs: juvaruCapture.getDebugLogs(),
+        budgets,
+        recurringRules,
+        merchantRules,
+        balanceLinks,
+        digestSettings,
+      });
 
-    if (seenCaptureIdsRef.current === null) {
-      // Seed baseline IDs on cold boot so existing items don't auto-pop modal over startup tests.
-      seenCaptureIdsRef.current = new Set(mergedCaptures.map((c) => c.id));
-    } else {
-      const newlyArrived = mergedCaptures.find(
-        (c) =>
-          c.decision === 'UNREVIEWED' &&
-          !seenCaptureIdsRef.current?.has(c.id) &&
-          !dismissedPopupIdsRef.current.has(c.id)
-      );
-      for (const c of mergedCaptures) {
-        seenCaptureIdsRef.current.add(c.id);
+      if (!initialLaunchResolvedRef.current) {
+        initialLaunchResolvedRef.current = true;
+        const isFreshUser =
+          !firstLaunchGuideDone &&
+          !authEmail &&
+          groups.length === 0 &&
+          ledgerEntries.length === 0 &&
+          personalEntries.length === 0 &&
+          mergedCaptures.length === 0;
+        if (isFreshUser) {
+          setRouteStack((prev) => {
+            const head = prev[0];
+            if (head?.name === 'tabs' && head.focusedCaptureId) {
+              return prev;
+            }
+            return [{ name: 'onboardingGuide' }];
+          });
+        }
       }
-      if (newlyArrived) {
-        setActivePopupCaptureId(newlyArrived.id);
+    } catch (err) {
+      console.error('[Juvaru] refreshAll failed:', err);
+      if (!initialLaunchResolvedRef.current) {
+        initialLaunchResolvedRef.current = true;
+        setRouteStack([{ name: 'onboardingGuide' }]);
       }
-    }
-
-    setData({
-      currentUserId: userId,
-      currentUserName: authEmail ? authEmail.split('@')[0] : LOCAL_USER_NAME,
-      authEmail,
-      groups,
-      groupMembers,
-      friends,
-      ledgerEntries,
-      personalSpaces,
-      personalEntries,
-      consents,
-      allowlist,
-      pendingOutboxCount: outbox.filter((o) => o.status === 'PENDING').length,
-      conflictOutboxCount: outbox.filter((o) => o.status === 'CONFLICT').length,
-      captures: mergedCaptures,
-      hasNotificationAccess: juvaruCapture.isNotificationAccessEnabled(),
-      isDebugBuild: juvaruCapture.isDebugBuild(),
-      testPkgAllowed: juvaruCapture.isTestPackageAllowed(),
-      signedConfigVersion: juvaruCapture.getParserConfigVersion(),
-      locale,
-      homeCurrency,
-      isBatteryExempt: juvaruCapture.isIgnoringBatteryOptimizations(),
-      canDrawOverlays: juvaruCapture.canDrawOverlays(),
-      debugLogs: juvaruCapture.getDebugLogs(),
-      budgets,
-      recurringRules,
-      merchantRules,
-      balanceLinks,
-      digestSettings,
-    });
-
-    if (!initialLaunchResolvedRef.current) {
-      initialLaunchResolvedRef.current = true;
-      const isFreshUser =
-        !firstLaunchGuideDone &&
-        !authEmail &&
-        groups.length === 0 &&
-        ledgerEntries.length === 0 &&
-        personalEntries.length === 0 &&
-        mergedCaptures.length === 0;
-      if (isFreshUser) {
-        setRouteStack((prev) => {
-          const head = prev[0];
-          if (head?.name === 'tabs' && head.focusedCaptureId) {
-            return prev;
-          }
-          return [{ name: 'onboardingGuide' }];
-        });
-      }
+    } finally {
       setBootReady(true);
     }
   }, []);
@@ -990,7 +999,7 @@ function JuvaruAppShell() {
   return (
     <SafeAreaView style={[styles.safe, { backgroundColor: colors.background }]}>
       <View style={styles.body}>{renderContent()}</View>
-      {currentRoute.name === 'tabs' ? (
+      {bootReady && currentRoute.name === 'tabs' ? (
         <BottomNav activeTab={currentRoute.tab} locale={data.locale} onSelectTab={selectTab} />
       ) : null}
       <BottomSheet

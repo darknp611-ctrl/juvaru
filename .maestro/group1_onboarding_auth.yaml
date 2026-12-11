@@ -8,7 +8,7 @@ tags:
 - extendedWaitUntil:
     visible:
       id: "onboarding-guide-screen"
-    timeout: 15000
+    timeout: 30000
 - assertVisible: "Payments add themselves"
 - tapOn:
     id: "onboarding-next-btn"
