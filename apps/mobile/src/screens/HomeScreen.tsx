@@ -348,13 +348,15 @@ export function HomeScreen({
                 <Text style={[styles.caption, { color: colors.textMuted }]}>
                   {`${t(data.locale, 'homeBalanceOverallLabel')} (${data.homeCurrency})`}
                 </Text>
-                <Text style={[styles.heroStatusText, { color: colors.text }]}>{netLabel}</Text>
+                {netHome !== 0 ? (
+                  <Text style={[styles.heroStatusText, { color: colors.text }]}>{netLabel}</Text>
+                ) : null}
               </View>
               <Amount
                 amountMinor={netHome}
                 currency={data.homeCurrency}
                 direction={netDirection}
-                label={netHome === 0 ? t(data.locale, 'homeAllSettledLabel') : undefined}
+                label={netHome === 0 ? t(data.locale, 'homeAllSettledLabel') : ''}
                 size="title"
                 testID="home-net-balance-amount"
               />
