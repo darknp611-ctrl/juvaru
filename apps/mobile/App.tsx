@@ -20,7 +20,7 @@ import {
   type LedgerEntry,
   type RecurringRule,
 } from '@juvaru/core';
-import { Amount, BottomSheet, Button, DesignPlayground, ThemeProvider, tokens, useTheme } from '@juvaru/ui';
+import { Amount, BottomSheet, Button, DesignPlayground, SkeletonLoader, ThemeProvider, tokens, useTheme } from '@juvaru/ui';
 import { t } from './src/i18n';
 import { BottomNav } from './src/components/BottomNav';
 import {
@@ -36,6 +36,7 @@ import {
   createLocalRecurringRule,
   deleteAndAnonymizeLocalData,
   exportAllLocalData,
+  getFirstLaunchGuideDone,
   getLocalAllowlist,
   getLocalDigestSettings,
   getLocalHomeCurrency,
@@ -60,6 +61,7 @@ import {
   revokeLocalBalanceLink,
   runDueRecurringRules,
   setLocalAllowlist,
+  setFirstLaunchGuideDone,
   setLocalDigestSettings,
   setLocalHomeCurrency,
   setLocalLocale,
@@ -87,9 +89,11 @@ import { FriendsScreen } from './src/screens/FriendsScreen';
 import { GroupsScreen } from './src/screens/GroupsScreen';
 import { HomeScreen } from './src/screens/HomeScreen';
 import { InsightsScreen } from './src/screens/InsightsScreen';
+import { OnboardingGuideScreen } from './src/screens/OnboardingGuideScreen';
 import { PersonalSpacesScreen } from './src/screens/PersonalSpacesScreen';
 import { SettingsScreen } from './src/screens/SettingsScreen';
 import { SettleUpScreen } from './src/screens/SettleUpScreen';
+import { WelcomeScreen } from './src/screens/WelcomeScreen';
 import type { AppDataSnapshot, MainTab, Route } from './src/types/navigation';
 import { createUuidV4, currentMonthKey } from './src/utils/formatting';
 
@@ -134,14 +138,16 @@ function parseCaptureIdFromUrl(url: string | null | undefined): string | undefin
 }
 
 function JuvaruAppShell() {
-  const { colors, scheme } = useTheme();
+  const { mode, setMode, colors, scheme } = useTheme();
   const [routeStack, setRouteStack] = useState<Route[]>([{ name: 'tabs', tab: 'home' }]);
   const [selectedGroupId, setSelectedGroupId] = useState<string | null>(null);
   const [selectedFriendId, setSelectedFriendId] = useState<string | null>(null);
   const [data, setData] = useState<AppDataSnapshot>(INITIAL_SNAPSHOT);
+  const [bootReady, setBootReady] = useState(false);
   const [activePopupCaptureId, setActivePopupCaptureId] = useState<string | null>(null);
   const dismissedPopupIdsRef = useRef<Set<string>>(new Set());
   const seenCaptureIdsRef = useRef<Set<string> | null>(null);
+  const initialLaunchResolvedRef = useRef(false);
 
   const currentRoute = routeStack[routeStack.length - 1];
 
@@ -232,6 +238,7 @@ function JuvaruAppShell() {
       balanceLinks,
       supplementalCaptures,
       digestSettings,
+      firstLaunchGuideDone,
     ] = await Promise.all([
       listLocalGroups(),
       listLocalGroupMembers(),
@@ -249,6 +256,7 @@ function JuvaruAppShell() {
       listLocalBalanceLinks(),
       listLocalSupplementalCaptures(),
       getLocalDigestSettings(),
+      getFirstLaunchGuideDone(),
     ]);
 
     if (juvaruCapture.isAvailable()) {
@@ -346,6 +354,27 @@ function JuvaruAppShell() {
       balanceLinks,
       digestSettings,
     });
+
+    if (!initialLaunchResolvedRef.current) {
+      initialLaunchResolvedRef.current = true;
+      const isFreshUser =
+        !firstLaunchGuideDone &&
+        !authEmail &&
+        groups.length === 0 &&
+        ledgerEntries.length === 0 &&
+        personalEntries.length === 0 &&
+        mergedCaptures.length === 0;
+      if (isFreshUser) {
+        setRouteStack((prev) => {
+          const head = prev[0];
+          if (head?.name === 'tabs' && head.focusedCaptureId) {
+            return prev;
+          }
+          return [{ name: 'onboardingGuide' }];
+        });
+      }
+      setBootReady(true);
+    }
   }, []);
 
   useEffect(() => {
@@ -568,14 +597,69 @@ function JuvaruAppShell() {
   };
 
   const renderContent = () => {
+    if (!bootReady) {
+      return (
+        <View style={styles.bootWrap} testID="boot-loading-skeleton">
+          <SkeletonLoader lines={4} height={24} />
+        </View>
+      );
+    }
     if (currentRoute.name === 'playground' && (__DEV__ || data.isDebugBuild)) {
       return <DesignPlayground onClose={goBack} />;
+    }
+    if (currentRoute.name === 'onboardingGuide') {
+      const completeGuide = () => {
+        void setFirstLaunchGuideDone(true);
+        if (routeStack.length > 1) {
+          goBack();
+        } else {
+          setRouteStack([{ name: 'welcome' }]);
+        }
+      };
+      return (
+        <OnboardingGuideScreen
+          locale={data.locale}
+          onChangeLocale={(next) => {
+            void setLocalLocale(next).then(refreshAll);
+          }}
+          onSkip={completeGuide}
+          onFinish={completeGuide}
+        />
+      );
+    }
+    if (currentRoute.name === 'welcome') {
+      return (
+        <WelcomeScreen
+          locale={data.locale}
+          themeMode={mode}
+          isDebugBuild={data.isDebugBuild}
+          onCreateAccount={() => navigate({ name: 'auth', initialMode: 'create' })}
+          onSignIn={() => navigate({ name: 'auth', initialMode: 'signin' })}
+          onContinueOffline={() => setRouteStack([{ name: 'tabs', tab: 'home' }])}
+          onReplayGuide={() => navigate({ name: 'onboardingGuide' })}
+          onChangeLocale={(next) => {
+            void setLocalLocale(next).then(refreshAll);
+          }}
+          onChangeThemeMode={setMode}
+          onOpenPlayground={
+            __DEV__ || data.isDebugBuild ? () => navigate({ name: 'playground' }) : undefined
+          }
+        />
+      );
     }
     if (currentRoute.name === 'auth') {
       return (
         <AuthScreen
+          locale={data.locale}
           authEmail={data.authEmail}
+          initialMode={currentRoute.initialMode}
+          hasNotificationAccess={data.hasNotificationAccess}
+          isDebugBuild={data.isDebugBuild}
           onAuthChanged={refreshAll}
+          onOpenCaptureOnboarding={() => navigate({ name: 'captureOnboarding' })}
+          onOpenPlayground={
+            __DEV__ || data.isDebugBuild ? () => navigate({ name: 'playground' }) : undefined
+          }
           onBack={goBack}
         />
       );
@@ -1017,6 +1101,11 @@ const styles = StyleSheet.create({
   },
   body: {
     flex: 1,
+  },
+  bootWrap: {
+    flex: 1,
+    justifyContent: 'center',
+    padding: tokens.spacing.lg,
   },
   popupBody: {
     gap: tokens.spacing.sm,

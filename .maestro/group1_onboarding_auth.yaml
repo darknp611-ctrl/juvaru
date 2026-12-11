@@ -1,0 +1,70 @@
+appId: com.juvaru.app
+tags:
+  - smoke
+  - group1
+---
+- launchApp:
+    clearState: true
+- extendedWaitUntil:
+    visible:
+      id: "onboarding-guide-screen"
+    timeout: 15000
+- assertVisible: "Payments add themselves"
+- tapOn:
+    id: "onboarding-next-btn"
+- assertVisible: "Split in one tap"
+- tapOn:
+    id: "onboarding-next-btn"
+- assertVisible: "Everyone stays in the loop"
+- tapOn:
+    id: "onboarding-next-btn"
+- assertVisible: "Private by design"
+- tapOn:
+    id: "onboarding-start-btn"
+- assertVisible:
+    id: "welcome-screen"
+- tapOn:
+    id: "welcome-locale-chip"
+- assertVisible: "Créer un compte"
+- tapOn:
+    id: "welcome-locale-chip"
+- assertVisible: "Create account"
+- tapOn:
+    id: "welcome-replay-guide-btn"
+- assertVisible:
+    id: "onboarding-guide-screen"
+- tapOn:
+    id: "onboarding-skip-btn"
+- assertVisible:
+    id: "welcome-screen"
+- tapOn:
+    id: "welcome-create-account-btn"
+- assertVisible:
+    id: "auth-screen"
+- assertVisible:
+    id: "auth-backend-banner"
+- tapOn:
+    id: "auth-toggle-password-btn"
+- tapOn:
+    id: "auth-consent-checkbox"
+- tapOn:
+    id: "auth-privacy-link-btn"
+- assertVisible:
+    id: "auth-policy-sheet"
+- tapOn: "Done"
+- tapOn:
+    id: "auth-tab-signin"
+- tapOn:
+    id: "auth-forgot-link"
+- assertVisible:
+    id: "auth-forgot-card"
+- tapOn:
+    id: "auth-back-signin-btn"
+- tapOn:
+    id: "screen-back-btn"
+- assertVisible:
+    id: "welcome-screen"
+- tapOn:
+    id: "welcome-continue-offline-btn"
+- assertVisible:
+    id: "juvaru-home-screen"

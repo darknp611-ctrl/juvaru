@@ -4,6 +4,14 @@ tags:
 ---
 - launchApp:
     clearState: true
+- extendedWaitUntil:
+    visible:
+      id: "onboarding-skip-btn"
+    timeout: 15000
+- tapOn:
+    id: "onboarding-skip-btn"
+- tapOn:
+    id: "welcome-continue-offline-btn"
 - assertVisible:
     id: "juvaru-home-screen"
 - tapOn:

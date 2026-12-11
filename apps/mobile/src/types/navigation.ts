@@ -21,8 +21,10 @@ import type { AppLocale } from '../i18n';
 export type MainTab = 'home' | 'groups' | 'friends' | 'personal' | 'settings';
 
 export type Route =
+  | { name: 'onboardingGuide' }
+  | { name: 'welcome' }
   | { name: 'tabs'; tab: MainTab; focusedCaptureId?: string }
-  | { name: 'auth' }
+  | { name: 'auth'; initialMode?: 'signin' | 'create' | 'forgot' }
   | { name: 'captureOnboarding' }
   | { name: 'captureHealth' }
   | { name: 'insights' }

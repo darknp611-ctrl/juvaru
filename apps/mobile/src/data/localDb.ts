@@ -1288,6 +1288,24 @@ export async function setLocalHomeCurrency(currency: string): Promise<void> {
   );
 }
 
+export async function getFirstLaunchGuideDone(): Promise<boolean> {
+  const db = await getLocalDb();
+  const rows = await db.getAllAsync<{ value_json: string }>(
+    `SELECT value_json FROM local_app_settings WHERE key = 'first_launch_guide_done'`
+  );
+  if (rows.length === 0) return false;
+  return Boolean(JSON.parse(rows[0].value_json));
+}
+
+export async function setFirstLaunchGuideDone(done: boolean): Promise<void> {
+  const db = await getLocalDb();
+  await db.runAsync(
+    `INSERT INTO local_app_settings (key, value_json) VALUES ('first_launch_guide_done', ?)
+     ON CONFLICT(key) DO UPDATE SET value_json = excluded.value_json`,
+    [JSON.stringify(done)]
+  );
+}
+
 export async function exportAllLocalData(): Promise<string> {
   const [
     groups,

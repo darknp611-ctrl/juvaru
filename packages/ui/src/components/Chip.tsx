@@ -6,12 +6,39 @@ import { useTheme } from '../theme/ThemeProvider';
 export interface ChipProps {
   label: string;
   selected?: boolean;
+  tone?: 'primary' | 'secondary' | 'positive' | 'negative' | 'warning' | 'accent';
   onPress?: () => void;
   testID?: string;
 }
 
-export function Chip({ label, selected = false, onPress, testID }: ChipProps) {
+export function Chip({
+  label,
+  selected = false,
+  tone = 'secondary',
+  onPress,
+  testID,
+}: ChipProps) {
   const { colors } = useTheme();
+
+  const resolveTone = () => {
+    switch (tone) {
+      case 'primary':
+        return { bg: colors.primarySoft, border: colors.primary, fg: colors.primary };
+      case 'positive':
+        return { bg: colors.positiveSoft, border: colors.positive, fg: colors.positive };
+      case 'negative':
+        return { bg: colors.negativeSoft, border: colors.negative, fg: colors.negative };
+      case 'warning':
+        return { bg: colors.warningSoft, border: colors.warning, fg: colors.warning };
+      case 'accent':
+        return { bg: colors.accentSoft, border: colors.accent, fg: colors.accent };
+      case 'secondary':
+      default:
+        return { bg: colors.secondarySoft, border: colors.secondary, fg: colors.secondary };
+    }
+  };
+
+  const active = resolveTone();
 
   return (
     <Pressable
@@ -24,8 +51,8 @@ export function Chip({ label, selected = false, onPress, testID }: ChipProps) {
       style={({ pressed }) => [
         styles.chip,
         {
-          backgroundColor: selected ? colors.primarySoft : colors.surface,
-          borderColor: selected ? colors.primary : colors.border,
+          backgroundColor: selected ? active.bg : colors.surface,
+          borderColor: selected ? active.border : colors.border,
           opacity: pressed ? 0.85 : 1,
         },
       ]}
@@ -33,7 +60,7 @@ export function Chip({ label, selected = false, onPress, testID }: ChipProps) {
       <Text
         style={[
           styles.label,
-          { color: selected ? colors.primary : colors.text },
+          { color: selected ? active.fg : colors.text },
         ]}
       >
         {label}
@@ -45,9 +72,9 @@ export function Chip({ label, selected = false, onPress, testID }: ChipProps) {
 const styles = StyleSheet.create({
   chip: {
     minHeight: 48,
-    paddingHorizontal: tokens.spacing.lg,
+    paddingHorizontal: tokens.spacing.md,
     paddingVertical: tokens.spacing.sm,
-    borderRadius: tokens.radius.lg,
+    borderRadius: tokens.radius.pill,
     borderWidth: 1,
     alignItems: 'center',
     justifyContent: 'center',

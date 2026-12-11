@@ -55,12 +55,28 @@ export async function signInWithEmail(email: string, password: string): Promise<
   return data.session;
 }
 
-export async function signUpWithEmail(email: string, password: string): Promise<Session | null> {
+export async function signUpWithEmail(
+  email: string,
+  password: string,
+  fullName?: string
+): Promise<Session | null> {
   const sb = getSupabaseClient();
   if (!sb) throw new Error('Supabase URL/anon key not configured');
-  const { data, error } = await sb.auth.signUp({ email, password });
+  const trimmedName = fullName?.trim();
+  const { data, error } = await sb.auth.signUp({
+    email,
+    password,
+    options: trimmedName ? { data: { full_name: trimmedName } } : undefined,
+  });
   if (error) throw error;
   return data.session;
+}
+
+export async function resetPasswordForEmail(email: string): Promise<void> {
+  const sb = getSupabaseClient();
+  if (!sb) throw new Error('Supabase URL/anon key not configured');
+  const { error } = await sb.auth.resetPasswordForEmail(email);
+  if (error) throw error;
 }
 
 export async function signOut(): Promise<void> {
