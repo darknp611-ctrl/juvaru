@@ -39,6 +39,7 @@ export function DesignPlayground({ onClose }: DesignPlaygroundProps) {
         title="Design Playground"
         subtitle={`Scheme: ${scheme} | Mode: ${mode} (Debug only)`}
         onBack={onClose}
+        backTestID="playground-close-btn"
         testID="design-playground-topbar"
       />
       <ScrollView

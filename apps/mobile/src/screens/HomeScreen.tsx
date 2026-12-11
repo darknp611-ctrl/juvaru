@@ -1,25 +1,43 @@
-import React, { useMemo } from 'react';
-import { ScrollView, StyleSheet, Text, View } from 'react-native';
-import { Plus, RefreshCw, ShieldCheck } from 'lucide-react-native';
+import React, { useMemo, useState } from 'react';
+import {
+  Pressable,
+  RefreshControl,
+  ScrollView,
+  StyleSheet,
+  Text,
+  View,
+  useWindowDimensions,
+} from 'react-native';
+import {
+  Camera,
+  ChevronDown,
+  ChevronUp,
+  Plus,
+  ShieldAlert,
+  ShieldCheck,
+} from 'lucide-react-native';
 import {
   buildDigestSummary,
   computeConvertedNetBalances,
   resolveEffectiveExpenses,
   suggestForMerchant,
   type CaptureRecord,
-  type UserDecision,
+  type LedgerEntry,
 } from '@juvaru/core';
 import {
   Amount,
+  Avatar,
+  Banner,
+  BottomSheet,
   Button,
   Card,
   Chip,
   EmptyState,
   ListItem,
+  SkeletonLoader,
   Toggle,
   tokens,
   useTheme,
-  type ThemeMode,
 } from '@juvaru/ui';
 import { t } from '../i18n';
 import type { AppDataSnapshot, Route } from '../types/navigation';
@@ -38,6 +56,89 @@ export interface HomeScreenProps {
   onSyncNow: () => void;
 }
 
+function buildSampleCaptures(currency: string): CaptureRecord[] {
+  const now = Date.now();
+  return [
+    {
+      id: 'sample-cap-1',
+      fingerprint: 'sample-1',
+      sourcePackage: 'com.samsung.android.spay',
+      amountMinor: 1840,
+      currency,
+      merchant: 'Blue Bottle Coffee',
+      cardLast4: '4821',
+      status: 'POSTED',
+      decision: 'UNREVIEWED',
+      linkedCaptureId: null,
+      confidence: 0.96,
+      createdAtMs: now - 180_000,
+      updatedAtMs: now - 180_000,
+    },
+    {
+      id: 'sample-cap-2',
+      fingerprint: 'sample-2',
+      sourcePackage: 'com.google.android.apps.walletnfcrel',
+      amountMinor: 6420,
+      currency,
+      merchant: 'Trader Joes',
+      cardLast4: '4821',
+      status: 'PENDING',
+      decision: 'UNREVIEWED',
+      linkedCaptureId: null,
+      needsDetails: true,
+      confidence: 0.72,
+      createdAtMs: now - 3_600_000,
+      updatedAtMs: now - 3_600_000,
+    },
+  ];
+}
+
+function buildSampleLedgerEntries(userId: string, currency: string): LedgerEntry[] {
+  const now = Date.now();
+  return [
+    {
+      id: 'sample-exp-1',
+      idempotencyKey: 'sample-exp-1',
+      kind: 'EXPENSE',
+      groupId: 'sample-grp-1',
+      friendLinkId: null,
+      createdBy: userId,
+      amountMinor: 9600,
+      currency,
+      exchangeRateMicros: 1_000_000,
+      splitType: 'equal',
+      payers: [{ participantId: userId, paidMinor: 9600 }],
+      splits: [
+        { participantId: userId, shareMinor: 4800 },
+        { participantId: 'sample-friend-1', shareMinor: 4800 },
+      ],
+      description: 'Groceries & Dinner',
+      version: 1,
+      createdAtMs: now - 7_200_000,
+    },
+    {
+      id: 'sample-exp-2',
+      idempotencyKey: 'sample-exp-2',
+      kind: 'EXPENSE',
+      groupId: null,
+      friendLinkId: 'sample-friend-2',
+      createdBy: 'sample-friend-2',
+      amountMinor: 3200,
+      currency,
+      exchangeRateMicros: 1_000_000,
+      splitType: 'equal',
+      payers: [{ participantId: 'sample-friend-2', paidMinor: 3200 }],
+      splits: [
+        { participantId: userId, shareMinor: 1600 },
+        { participantId: 'sample-friend-2', shareMinor: 1600 },
+      ],
+      description: 'Cinema Tickets',
+      version: 1,
+      createdAtMs: now - 86_400_000,
+    },
+  ];
+}
+
 export function HomeScreen({
   data,
   focusedCaptureId,
@@ -51,391 +152,784 @@ export function HomeScreen({
   onNavigate,
   onSyncNow,
 }: HomeScreenProps) {
-  const { colors, mode, setMode } = useTheme();
-  const canOpenPlayground = __DEV__ || data.isDebugBuild;
-  const themeModes: ThemeMode[] = ['light', 'dark', 'system'];
+  const { colors } = useTheme();
+  const { width: screenWidth } = useWindowDimensions();
+  const showDeveloperTools = __DEV__ || data.isDebugBuild;
 
-  const netHome =
-    computeConvertedNetBalances(data.ledgerEntries, data.homeCurrency)[data.currentUserId] ?? 0;
-  const netDirection = netHome > 0 ? 'owed' : netHome < 0 ? 'owe' : 'neutral';
-  const netLabel = netHome === 0 ? 'settled' : undefined;
+  const [refreshing, setRefreshing] = useState(false);
+  const [splitTargetCapture, setSplitTargetCapture] = useState<CaptureRecord | null>(null);
+  const [debugOpen, setDebugOpen] = useState(false);
+  const [sampleMode, setSampleMode] = useState(false);
+  const [simulateLoading, setSimulateLoading] = useState(false);
+  const [simulateError, setSimulateError] = useState(false);
+  const [simulateOffline, setSimulateOffline] = useState(false);
 
-  const recentExpenses = resolveEffectiveExpenses(data.ledgerEntries)
-    .filter((r) => !r.isDeleted)
-    .slice(-5)
-    .reverse();
-
-  const digest = useMemo(
-    () => buildDigestSummary(data.captures, Date.now(), 24),
-    [data.captures]
+  const activeLedger = useMemo(
+    () =>
+      sampleMode
+        ? buildSampleLedgerEntries(data.currentUserId, data.homeCurrency)
+        : data.ledgerEntries,
+    [sampleMode, data.ledgerEntries, data.currentUserId, data.homeCurrency]
   );
 
-  const handleDecisionPress = (item: CaptureRecord, decision: UserDecision) => {
-    if (decision === 'PERSONAL') {
-      onCapturePersonal(item);
-    } else if (decision === 'SHARED') {
-      onCaptureShare(item);
-    } else {
-      onCaptureIgnore(item.id);
+  const activeCaptures = useMemo(() => {
+    const source = sampleMode
+      ? buildSampleCaptures(data.homeCurrency)
+      : data.captures;
+    return [...source].sort((a, b) => {
+      const aUnreviewed = a.decision === 'UNREVIEWED' ? 0 : 1;
+      const bUnreviewed = b.decision === 'UNREVIEWED' ? 0 : 1;
+      if (aUnreviewed !== bUnreviewed) return aUnreviewed - bUnreviewed;
+      return b.createdAtMs - a.createdAtMs;
+    });
+  }, [sampleMode, data.captures, data.homeCurrency]);
+
+  const unreviewedCount = useMemo(
+    () => activeCaptures.filter((c) => c.decision === 'UNREVIEWED').length,
+    [activeCaptures]
+  );
+
+  const { netHome, owedToYouMinor, youOweMinor } = useMemo(() => {
+    const scopeBuckets = new Map<string, LedgerEntry[]>();
+    for (const entry of activeLedger) {
+      const scopeKey = entry.groupId
+        ? `g:${entry.groupId}`
+        : entry.friendLinkId
+        ? `f:${entry.friendLinkId}`
+        : 'direct';
+      const arr = scopeBuckets.get(scopeKey);
+      if (arr) arr.push(entry);
+      else scopeBuckets.set(scopeKey, [entry]);
     }
+    let owed = 0;
+    let owe = 0;
+    for (const bucket of scopeBuckets.values()) {
+      const scopeNet =
+        computeConvertedNetBalances(bucket, data.homeCurrency)[data.currentUserId] ?? 0;
+      if (scopeNet > 0) owed += scopeNet;
+      else if (scopeNet < 0) owe += Math.abs(scopeNet);
+    }
+    const net =
+      computeConvertedNetBalances(activeLedger, data.homeCurrency)[data.currentUserId] ?? 0;
+    return { netHome: net, owedToYouMinor: owed, youOweMinor: owe };
+  }, [activeLedger, data.homeCurrency, data.currentUserId]);
+
+  const netDirection = netHome > 0 ? 'owed' : netHome < 0 ? 'owe' : 'neutral';
+  const netLabel =
+    netHome > 0
+      ? t(data.locale, 'homeYouAreOwedLabel')
+      : netHome < 0
+      ? t(data.locale, 'homeYouOweLabel')
+      : t(data.locale, 'homeAllSettledLabel');
+
+  const recentExpenses = useMemo(
+    () =>
+      resolveEffectiveExpenses(activeLedger)
+        .filter((r) => !r.isDeleted)
+        .slice(-5)
+        .reverse(),
+    [activeLedger]
+  );
+
+  const digest = useMemo(
+    () => buildDigestSummary(activeCaptures, Date.now(), 24),
+    [activeCaptures]
+  );
+
+  const handlePullRefresh = () => {
+    setRefreshing(true);
+    Promise.resolve(onRefresh()).finally(() => setRefreshing(false));
   };
+
+  const captureCardWidth =
+    activeCaptures.length > 1
+      ? Math.max(260, Math.min(340, screenWidth - tokens.spacing.xxl))
+      : Math.max(260, screenWidth - tokens.spacing.md * 2);
 
   return (
     <ScrollView
+      style={[styles.screenBg, { backgroundColor: colors.background }]}
       contentContainerStyle={styles.container}
       testID="juvaru-home-screen"
+      refreshControl={
+        <RefreshControl
+          refreshing={refreshing}
+          onRefresh={handlePullRefresh}
+          tintColor={colors.primary}
+        />
+      }
     >
       <View style={styles.header}>
-        <View style={styles.headerCopy}>
+        <View style={styles.brandRow}>
+          <View style={[styles.logoTile, { backgroundColor: colors.primaryFill }]}>
+            <Text style={[styles.logoLetter, { color: colors.onPrimary }]}>J</Text>
+          </View>
           <Text style={[styles.title, { color: colors.text }]} testID="juvaru-app-title">
-            Juvaru
+            {t(data.locale, 'appName')}
           </Text>
+        </View>
+        <Pressable
+          accessibilityRole="button"
+          accessibilityLabel={
+            data.hasNotificationAccess
+              ? t(data.locale, 'homeCaptureActiveBadge')
+              : t(data.locale, 'homeCaptureOffBadge')
+          }
+          onPress={() => onNavigate({ name: 'captureOnboarding' })}
+          testID="notification-access-status"
+          style={({ pressed }) => [
+            styles.statusPill,
+            {
+              backgroundColor: data.hasNotificationAccess
+                ? colors.positiveSoft
+                : colors.warningSoft,
+              borderColor: data.hasNotificationAccess ? colors.positive : colors.warning,
+              opacity: pressed ? 0.85 : 1,
+            },
+          ]}
+        >
+          {data.hasNotificationAccess ? (
+            <ShieldCheck color={colors.positive} size={16} />
+          ) : (
+            <ShieldAlert color={colors.warning} size={16} />
+          )}
           <Text
-            style={[styles.subtitle, { color: colors.textMuted }]}
-            testID="notification-access-status"
+            style={[
+              styles.statusPillText,
+              {
+                color: data.hasNotificationAccess ? colors.positive : colors.warning,
+              },
+            ]}
+            numberOfLines={1}
           >
-            Notification Access: {data.hasNotificationAccess ? 'ENABLED' : 'DISABLED'}
+            {data.hasNotificationAccess
+              ? t(data.locale, 'homeCaptureActiveBadge')
+              : t(data.locale, 'homeCaptureOffBadge')}
           </Text>
-        </View>
-        <View style={styles.headerChips}>
-          {canOpenPlayground ? (
-            <Chip
-              label="Playground"
-              testID="open-playground-btn"
-              onPress={() => onNavigate({ name: 'playground' })}
-            />
-          ) : null}
-        </View>
+        </Pressable>
       </View>
 
-      <View style={styles.controls}>
-        {!data.hasNotificationAccess ? (
-          <Button
-            label="Enable Notification Access"
-            variant="secondary"
-            icon={<ShieldCheck color={colors.primary} size={18} />}
-            testID="open-access-settings-btn"
-            onPress={() => onNavigate({ name: 'captureOnboarding' })}
-          />
-        ) : null}
-
-        {data.isDebugBuild ? (
-          <Toggle
-            label={`Debug Shell Allowlist: ${data.testPkgAllowed ? 'ON' : 'OFF'}`}
-            description="Debug builds only: captures adb test notifications"
-            value={data.testPkgAllowed}
-            testID="toggle-debug-allowlist-btn"
-            onValueChange={onToggleTestPkg}
-          />
-        ) : null}
-
-        <Button
-          label="Refresh Pending Inbox"
-          icon={<RefreshCw color={colors.onPrimary} size={18} />}
-          testID="refresh-inbox-btn"
-          onPress={onRefresh}
+      {simulateOffline ? (
+        <Banner
+          tone="warning"
+          title={t(data.locale, 'homeOfflineBannerTitle')}
+          message={t(data.locale, 'homeOfflineBannerBody')}
+          testID="home-offline-banner"
         />
-      </View>
+      ) : null}
 
-      <View style={styles.sectionHeader}>
-        <Text style={[styles.sectionTitle, { color: colors.text }]}>
-          {t(data.locale, 'pendingInboxTitle')}
-        </Text>
-        <Text style={[styles.subtitle, { color: colors.textMuted }]}>
-          {t(data.locale, 'confirmBeforeShareNote')}
-        </Text>
-      </View>
-
-      {data.digestSettings.enabled ? (
-        <Card testID="home-digest-card">
-          <Text style={[styles.merchant, { color: colors.text }]}>
-            {t(data.locale, 'digestModeTitle')}
-          </Text>
-          <Text
-            style={[styles.subtitle, { color: colors.textMuted }]}
-            testID="home-digest-summary-text"
-          >
-            {`${digest.captureCount} quiet capture(s) in last 24h${
-              digest.merchants.length > 0 ? ` • ${digest.merchants.slice(0, 3).join(', ')}` : ''
-            }`}
-          </Text>
-          <View style={styles.syncRow}>
+      {simulateError ? (
+        <Banner
+          tone="error"
+          title={t(data.locale, 'homeErrorBannerTitle')}
+          action={
             <Button
-              label={t(data.locale, 'instantModeWarningBtn')}
+              label={t(data.locale, 'homeErrorBannerRetry')}
               variant="secondary"
-              testID="home-switch-instant-btn"
-              onPress={() => void onDisableDigestMode()}
+              onPress={() => {
+                setSimulateError(false);
+                onRefresh();
+              }}
+            />
+          }
+          testID="home-error-banner"
+        />
+      ) : null}
+
+      {simulateLoading ? (
+        <Card testID="home-loading-card">
+          <SkeletonLoader lines={4} height={22} />
+        </Card>
+      ) : (
+        <>
+          <Card testID="balance-summary-card" style={styles.heroCard}>
+            <View style={styles.balanceRow}>
+              <View style={styles.balanceCopy}>
+                <Text style={[styles.caption, { color: colors.textMuted }]}>
+                  {`${t(data.locale, 'homeBalanceOverallLabel')} (${data.homeCurrency})`}
+                </Text>
+                <Text style={[styles.heroStatusText, { color: colors.text }]}>{netLabel}</Text>
+              </View>
+              <Amount
+                amountMinor={netHome}
+                currency={data.homeCurrency}
+                direction={netDirection}
+                label={netHome === 0 ? t(data.locale, 'homeAllSettledLabel') : undefined}
+                size="title"
+                testID="home-net-balance-amount"
+              />
+            </View>
+
+            <View style={styles.splitSummaryRow}>
+              <View
+                style={[
+                  styles.splitSummaryBox,
+                  { backgroundColor: colors.positiveSoft, borderColor: colors.positive },
+                ]}
+              >
+                <Text style={[styles.caption, { color: colors.positive }]}>
+                  {t(data.locale, 'homeYouAreOwedLabel')}
+                </Text>
+                <Amount
+                  amountMinor={owedToYouMinor}
+                  currency={data.homeCurrency}
+                  direction={owedToYouMinor > 0 ? 'owed' : 'neutral'}
+                  label=""
+                  testID="home-owed-to-you-amount"
+                />
+              </View>
+              <View
+                style={[
+                  styles.splitSummaryBox,
+                  { backgroundColor: colors.negativeSoft, borderColor: colors.negative },
+                ]}
+              >
+                <Text style={[styles.caption, { color: colors.negative }]}>
+                  {t(data.locale, 'homeYouOweLabel')}
+                </Text>
+                <Amount
+                  amountMinor={youOweMinor}
+                  currency={data.homeCurrency}
+                  direction={youOweMinor > 0 ? 'owe' : 'neutral'}
+                  label=""
+                  testID="home-you-owe-amount"
+                />
+              </View>
+            </View>
+
+            {data.pendingOutboxCount > 0 ? (
+              <View style={styles.syncRow}>
+                <Button
+                  label={`${t(data.locale, 'homeSyncPendingBtn')} (${data.pendingOutboxCount})`}
+                  variant="secondary"
+                  testID="home-sync-now-btn"
+                  onPress={onSyncNow}
+                />
+              </View>
+            ) : null}
+          </Card>
+
+          <View style={styles.sectionHeader}>
+            <View style={styles.sectionTitleRow}>
+              <Text style={[styles.sectionTitle, { color: colors.text }]}>
+                {t(data.locale, 'pendingInboxTitle')}
+              </Text>
+              {unreviewedCount > 0 ? (
+                <View
+                  style={[
+                    styles.countBadge,
+                    { backgroundColor: colors.warningSoft, borderColor: colors.warning },
+                  ]}
+                  testID="home-itembox-count-badge"
+                >
+                  <Text style={[styles.countBadgeText, { color: colors.warning }]}>
+                    {`${unreviewedCount} ${
+                      unreviewedCount === 1
+                        ? t(data.locale, 'homeWaitingSingular')
+                        : t(data.locale, 'homeWaitingPlural')
+                    }`}
+                  </Text>
+                </View>
+              ) : null}
+            </View>
+            <Text style={[styles.caption, { color: colors.textMuted }]}>
+              {t(data.locale, 'confirmBeforeShareNote')}
+            </Text>
+          </View>
+
+          {data.digestSettings.enabled ? (
+            <Card testID="home-digest-card">
+              <Text style={[styles.merchant, { color: colors.text }]}>
+                {t(data.locale, 'digestModeTitle')}
+              </Text>
+              <Text
+                style={[styles.caption, { color: colors.textMuted }]}
+                testID="home-digest-summary-text"
+              >
+                {`${digest.captureCount} quiet capture(s) in last 24h${
+                  digest.merchants.length > 0 ? ` • ${digest.merchants.slice(0, 3).join(', ')}` : ''
+                }`}
+              </Text>
+              <View style={styles.syncRow}>
+                <Button
+                  label={t(data.locale, 'instantModeWarningBtn')}
+                  variant="secondary"
+                  testID="home-switch-instant-btn"
+                  onPress={() => void onDisableDigestMode()}
+                />
+              </View>
+            </Card>
+          ) : null}
+
+          <View testID="pending-inbox-list">
+            {activeCaptures.length === 0 ? (
+              <Card>
+                <EmptyState
+                  title={t(data.locale, 'captureInboxEmptyTitle')}
+                  description={t(data.locale, 'captureInboxEmptyDesc')}
+                  action={
+                    !data.hasNotificationAccess ? (
+                      <Button
+                        label={t(data.locale, 'authCapturePromptCta')}
+                        variant="secondary"
+                        testID="open-access-settings-btn"
+                        onPress={() => onNavigate({ name: 'captureOnboarding' })}
+                      />
+                    ) : undefined
+                  }
+                  testID="empty-inbox-text"
+                />
+              </Card>
+            ) : (
+              <ScrollView
+                horizontal
+                showsHorizontalScrollIndicator={false}
+                contentContainerStyle={styles.carousel}
+              >
+                {activeCaptures.map((item, idx) => {
+                  const suggestion = suggestForMerchant(item.merchant, data.merchantRules);
+                  const isFocused = focusedCaptureId === item.id;
+                  const isUnreviewed = item.decision === 'UNREVIEWED';
+                  return (
+                    <Card
+                      key={item.id}
+                      testID={`capture-card-${idx}`}
+                      style={[
+                        styles.captureCard,
+                        {
+                          width: captureCardWidth,
+                          borderColor: isFocused
+                            ? colors.primary
+                            : item.needsDetails
+                            ? colors.warning
+                            : colors.border,
+                        },
+                      ]}
+                    >
+                      <View style={styles.cardTop}>
+                        <Avatar name={item.merchant} size={40} />
+                        <View style={styles.captureHeadCopy}>
+                          <Text
+                            style={[
+                              styles.merchant,
+                              { color: isFocused ? colors.primary : colors.text },
+                            ]}
+                            numberOfLines={1}
+                            testID={`capture-merchant-${idx}`}
+                          >
+                            {item.merchant}
+                          </Text>
+                          <Text
+                            style={[
+                              styles.caption,
+                              { color: item.needsDetails ? colors.warning : colors.textMuted },
+                            ]}
+                            testID={`capture-decision-${idx}`}
+                          >
+                            {item.needsDetails ? `${t(data.locale, 'needsDetailsBadge')} • ` : ''}
+                            Status: {item.status} | Decision: {item.decision}
+                          </Text>
+                        </View>
+                        <Amount
+                          amountMinor={item.amountMinor}
+                          currency={item.currency}
+                          direction="neutral"
+                          testID={`capture-amount-${idx}`}
+                        />
+                      </View>
+
+                      {suggestion ? (
+                        <View
+                          style={[
+                            styles.suggestionPill,
+                            { backgroundColor: colors.secondarySoft, borderColor: colors.secondary },
+                          ]}
+                        >
+                          <Text
+                            style={[styles.suggestionText, { color: colors.secondary }]}
+                            testID={`capture-suggestion-${idx}`}
+                          >
+                            {`${t(data.locale, 'suggestedLabel')}: ${suggestion.suggestedDecision} • ${suggestion.suggestedCategory}`}
+                          </Text>
+                        </View>
+                      ) : null}
+
+                      <View style={styles.actionsRow}>
+                        <Button
+                          label={t(data.locale, 'personalBtn')}
+                          variant="secondary"
+                          style={styles.actionBtn}
+                          disabled={sampleMode}
+                          testID={`action-personal-${idx}`}
+                          onPress={() => onCapturePersonal(item)}
+                        />
+                        <Button
+                          label={t(data.locale, 'homeSplitBtn')}
+                          variant="primary"
+                          style={styles.actionBtn}
+                          disabled={sampleMode}
+                          testID={`action-share-${idx}`}
+                          onPress={() => setSplitTargetCapture(item)}
+                        />
+                        <Button
+                          label={t(data.locale, 'ignoreBtn')}
+                          variant="text"
+                          disabled={sampleMode || !isUnreviewed}
+                          testID={`action-ignore-${idx}`}
+                          onPress={() => onCaptureIgnore(item.id)}
+                        />
+                      </View>
+                    </Card>
+                  );
+                })}
+              </ScrollView>
+            )}
+          </View>
+
+          <View style={styles.ctaRow}>
+            <View style={styles.ctaPrimary}>
+              <Button
+                label={t(data.locale, 'quickAddBtn')}
+                variant="primary"
+                icon={<Plus color={colors.onPrimary} size={18} />}
+                testID="quick-add-expense-btn"
+                onPress={() => onNavigate({ name: 'addExpense' })}
+              />
+            </View>
+            <Button
+              label={t(data.locale, 'scanReceiptPhotoBtn')}
+              variant="secondary"
+              icon={<Camera color={colors.secondary} size={18} />}
+              testID="home-receipt-ocr-btn"
+              onPress={() => onNavigate({ name: 'captureHealth' })}
             />
           </View>
+
+          <View style={styles.sectionHeader}>
+            <Text style={[styles.sectionTitle, { color: colors.text }]}>
+              {t(data.locale, 'homeRecentActivityTitle')}
+            </Text>
+          </View>
+
+          {recentExpenses.length === 0 ? (
+            <Card>
+              <EmptyState
+                title={t(data.locale, 'homeEmptyActivityTitle')}
+                description={t(data.locale, 'homeEmptyActivityDesc')}
+                testID="home-empty-activity"
+              />
+            </Card>
+          ) : (
+            <Card testID="home-activity-card">
+              {recentExpenses.map((resolved, idx) => {
+                const entry = resolved.effectiveEntry;
+                const paidByMe = entry.payers
+                  .filter((p) => p.participantId === data.currentUserId)
+                  .reduce((acc, p) => acc + p.paidMinor, 0);
+                const myShare = entry.splits
+                  .filter((s) => s.participantId === data.currentUserId)
+                  .reduce((acc, s) => acc + s.shareMinor, 0);
+                const netEntry = paidByMe - myShare;
+                const rowDirection = netEntry > 0 ? 'owed' : netEntry < 0 ? 'owe' : 'neutral';
+                const rowLabel =
+                  netEntry > 0
+                    ? t(data.locale, 'homeYouLentLabel')
+                    : netEntry < 0
+                    ? t(data.locale, 'homeYouBorrowedLabel')
+                    : t(data.locale, 'homeNotInvolvedLabel');
+
+                return (
+                  <ListItem
+                    key={resolved.rootId}
+                    left={<Avatar name={entry.description} size={36} />}
+                    title={entry.description}
+                    subtitle={`Split: ${entry.splitType ?? 'equal'}${resolved.isDisputed ? ' • DISPUTED' : ''}`}
+                    testID={`home-activity-item-${idx}`}
+                    right={
+                      <Amount
+                        amountMinor={netEntry !== 0 ? netEntry : entry.amountMinor}
+                        currency={entry.currency}
+                        direction={rowDirection}
+                        label={rowLabel}
+                      />
+                    }
+                    onPress={
+                      sampleMode
+                        ? undefined
+                        : () => onNavigate({ name: 'expenseDetail', rootEntryId: resolved.rootId })
+                    }
+                  />
+                );
+              })}
+            </Card>
+          )}
+        </>
+      )}
+
+      {showDeveloperTools ? (
+        <Card style={styles.debugCard} testID="home-debug-card">
+          <Pressable
+            accessibilityRole="button"
+            onPress={() => setDebugOpen((prev) => !prev)}
+            testID="home-debug-toggle-header"
+            style={styles.debugHeaderBtn}
+          >
+            <Text style={[styles.caption, { color: colors.textMuted }]}>
+              {t(data.locale, 'homeDebugExpandLabel')}
+            </Text>
+            {debugOpen ? (
+              <ChevronUp color={colors.textMuted} size={18} />
+            ) : (
+              <ChevronDown color={colors.textMuted} size={18} />
+            )}
+          </Pressable>
+          {debugOpen ? (
+            <View style={styles.debugBody}>
+              <Toggle
+                label={t(data.locale, 'homeDebugSampleToggle')}
+                value={sampleMode}
+                testID="home-debug-sample-toggle"
+                onValueChange={setSampleMode}
+              />
+              <Toggle
+                label={t(data.locale, 'homeDebugLoadingToggle')}
+                value={simulateLoading}
+                testID="home-debug-loading-toggle"
+                onValueChange={setSimulateLoading}
+              />
+              <Toggle
+                label={t(data.locale, 'homeDebugErrorToggle')}
+                value={simulateError}
+                testID="home-debug-error-toggle"
+                onValueChange={setSimulateError}
+              />
+              <Toggle
+                label={t(data.locale, 'authOfflinePreviewToggle')}
+                value={simulateOffline}
+                testID="home-debug-offline-toggle"
+                onValueChange={setSimulateOffline}
+              />
+              <Toggle
+                label={`Debug Shell Allowlist: ${data.testPkgAllowed ? 'ON' : 'OFF'}`}
+                value={data.testPkgAllowed}
+                testID="toggle-debug-allowlist-btn"
+                onValueChange={onToggleTestPkg}
+              />
+              <View style={styles.ctaRow}>
+                <Chip
+                  label="Design Playground"
+                  tone="secondary"
+                  testID="open-playground-btn"
+                  onPress={() => onNavigate({ name: 'playground' })}
+                />
+              </View>
+            </View>
+          ) : null}
         </Card>
       ) : null}
 
-      <View style={styles.list} testID="pending-inbox-list">
-        {data.captures.length === 0 ? (
-          <Card>
-            <EmptyState
-              title={t(data.locale, 'captureInboxEmptyTitle')}
-              description={t(data.locale, 'captureInboxEmptyDesc')}
-              testID="empty-inbox-text"
-            />
-          </Card>
-        ) : (
-          data.captures.map((item, idx) => {
-            const suggestion = suggestForMerchant(item.merchant, data.merchantRules);
-            const isFocused = focusedCaptureId === item.id;
-            return (
-              <Card key={item.id} testID={`capture-card-${idx}`}>
-                <View style={styles.cardTop}>
-                  <Text
-                    style={[
-                      styles.merchant,
-                      { color: isFocused ? colors.primary : colors.text },
-                    ]}
-                    testID={`capture-merchant-${idx}`}
-                  >
-                    {item.merchant}
-                  </Text>
-                  <Amount
-                    amountMinor={item.amountMinor}
-                    currency={item.currency}
-                    direction="neutral"
-                    testID={`capture-amount-${idx}`}
-                  />
-                </View>
-                <Text
-                  style={[
-                    styles.meta,
-                    { color: item.needsDetails ? colors.warning : colors.textMuted },
-                  ]}
-                  testID={`capture-decision-${idx}`}
-                >
-                  {item.needsDetails ? `${t(data.locale, 'needsDetailsBadge')} • ` : ''}
-                  Status: {item.status} | Decision: {item.decision}
-                </Text>
-                {suggestion ? (
-                  <Text
-                    style={[styles.suggestionText, { color: colors.primary }]}
-                    testID={`capture-suggestion-${idx}`}
-                  >
-                    {`${t(data.locale, 'suggestedLabel')}: ${suggestion.suggestedDecision} • ${suggestion.suggestedCategory}`}
-                  </Text>
-                ) : null}
-                <View style={styles.actionsRow}>
-                  <Button
-                    label={t(data.locale, 'personalBtn')}
-                    variant="secondary"
-                    style={styles.actionBtn}
-                    testID={`action-personal-${idx}`}
-                    onPress={() => handleDecisionPress(item, 'PERSONAL')}
-                  />
-                  <Button
-                    label={t(data.locale, 'personBtn')}
-                    variant="secondary"
-                    style={styles.actionBtn}
-                    testID={`action-person-${idx}`}
-                    onPress={() => onCapturePerson(item)}
-                  />
-                  <Button
-                    label={t(data.locale, 'shareBtn')}
-                    variant="secondary"
-                    style={styles.actionBtn}
-                    testID={`action-share-${idx}`}
-                    onPress={() => handleDecisionPress(item, 'SHARED')}
-                  />
-                  <Button
-                    label={t(data.locale, 'ignoreBtn')}
-                    variant="ghost"
-                    style={styles.actionBtn}
-                    testID={`action-ignore-${idx}`}
-                    onPress={() => handleDecisionPress(item, 'IGNORED')}
-                  />
-                </View>
-              </Card>
-            );
-          })
-        )}
-      </View>
-
-      <Card testID="balance-summary-card">
-        <View style={styles.balanceRow}>
-          <View style={styles.balanceCopy}>
-            <Text style={[styles.sectionTitle, { color: colors.text }]}>
-              {`${t(data.locale, 'netBalanceLabel')} (${data.homeCurrency})`}
-            </Text>
-            <Text style={[styles.subtitle, { color: colors.textMuted }]}>
-              Pending outbox: {data.pendingOutboxCount}
-              {data.conflictOutboxCount > 0 ? ` | Conflicts: ${data.conflictOutboxCount}` : ''}
-            </Text>
-          </View>
-          <Amount
-            amountMinor={netHome}
-            currency={data.homeCurrency}
-            direction={netDirection}
-            label={netLabel}
-            testID="home-net-balance-amount"
-          />
-        </View>
-        {data.pendingOutboxCount > 0 ? (
-          <View style={styles.syncRow}>
+      <BottomSheet
+        visible={splitTargetCapture !== null}
+        title={t(data.locale, 'homeSplitBtn')}
+        onClose={() => setSplitTargetCapture(null)}
+        testID="home-split-choice-sheet"
+      >
+        {splitTargetCapture ? (
+          <View style={styles.debugBody}>
             <Button
-              label="Sync Outbox Now"
+              label={t(data.locale, 'shareBtn')}
+              variant="primary"
+              testID="home-split-choice-group"
+              onPress={() => {
+                const cap = splitTargetCapture;
+                setSplitTargetCapture(null);
+                onCaptureShare(cap);
+              }}
+            />
+            <Button
+              label={t(data.locale, 'personBtn')}
               variant="secondary"
-              testID="home-sync-now-btn"
-              onPress={onSyncNow}
+              testID="home-split-choice-person"
+              onPress={() => {
+                const cap = splitTargetCapture;
+                setSplitTargetCapture(null);
+                onCapturePerson(cap);
+              }}
             />
           </View>
         ) : null}
-      </Card>
-
-      <View style={styles.actionsRow}>
-        <Button
-          label={t(data.locale, 'quickAddBtn')}
-          style={styles.actionBtn}
-          icon={<Plus color={colors.onPrimary} size={18} />}
-          testID="quick-add-expense-btn"
-          onPress={() => onNavigate({ name: 'addExpense' })}
-        />
-        <Button
-          label={t(data.locale, 'scanReceiptPhotoBtn')}
-          variant="secondary"
-          style={styles.actionBtn}
-          testID="home-receipt-ocr-btn"
-          onPress={() => onNavigate({ name: 'captureHealth' })}
-        />
-      </View>
-
-      <View style={styles.sectionHeader}>
-        <Text style={[styles.sectionTitle, { color: colors.text }]}>Recent Shared Activity</Text>
-      </View>
-
-      {recentExpenses.length === 0 ? (
-        <Card>
-          <EmptyState
-            title="No shared expenses yet"
-            description="Tap Add Expense or Share a captured payment to split with friends or groups."
-            testID="home-empty-activity"
-          />
-        </Card>
-      ) : (
-        <Card testID="home-activity-card">
-          {recentExpenses.map((resolved, idx) => {
-            const entry = resolved.effectiveEntry;
-            return (
-              <ListItem
-                key={resolved.rootId}
-                title={entry.description}
-                subtitle={`Split: ${entry.splitType ?? 'equal'}${resolved.isDisputed ? ' • DISPUTED' : ''}`}
-                testID={`home-activity-item-${idx}`}
-                right={
-                  <Amount
-                    amountMinor={entry.amountMinor}
-                    currency={entry.currency}
-                    direction="neutral"
-                  />
-                }
-                onPress={() => onNavigate({ name: 'expenseDetail', rootEntryId: resolved.rootId })}
-              />
-            );
-          })}
-        </Card>
-      )}
-
-      <View style={styles.themeRow}>
-        {themeModes.map((m) => (
-          <Chip
-            key={m}
-            label={`Theme: ${m}`}
-            selected={mode === m}
-            testID={`theme-mode-${m}`}
-            onPress={() => setMode(m)}
-          />
-        ))}
-      </View>
+      </BottomSheet>
     </ScrollView>
   );
 }
 
 const styles = StyleSheet.create({
+  screenBg: {
+    flex: 1,
+  },
   container: {
-    padding: tokens.spacing.lg,
+    padding: tokens.spacing.md,
     gap: tokens.spacing.md,
   },
   header: {
     flexDirection: 'row',
     justifyContent: 'space-between',
     alignItems: 'center',
-  },
-  headerCopy: {
-    flex: 1,
-  },
-  headerChips: {
-    flexDirection: 'row',
-    gap: tokens.spacing.xs,
-  },
-  title: {
-    fontSize: tokens.typography.sizes.display,
-    fontWeight: tokens.typography.weights.bold,
-  },
-  subtitle: {
-    fontSize: tokens.typography.sizes.caption,
-    marginTop: tokens.spacing.xs,
-  },
-  controls: {
     gap: tokens.spacing.sm,
   },
-  sectionHeader: {
-    marginTop: tokens.spacing.xs,
+  brandRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: tokens.spacing.sm,
   },
-  sectionTitle: {
+  logoTile: {
+    width: 36,
+    height: 36,
+    borderRadius: tokens.radius.sm,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  logoLetter: {
+    fontSize: tokens.typography.sizes.subtitle,
+    fontWeight: tokens.typography.weights.bold,
+  },
+  title: {
     fontSize: tokens.typography.sizes.title,
     fontWeight: tokens.typography.weights.bold,
   },
-  list: {
-    gap: tokens.spacing.sm,
-  },
-  cardTop: {
+  statusPill: {
+    minHeight: 36,
+    maxWidth: '60%',
+    borderRadius: tokens.radius.pill,
+    borderWidth: 1,
+    paddingHorizontal: tokens.spacing.sm,
+    paddingVertical: tokens.spacing.xs,
     flexDirection: 'row',
-    justifyContent: 'space-between',
     alignItems: 'center',
-    marginBottom: tokens.spacing.xs,
-  },
-  merchant: {
-    fontSize: tokens.typography.sizes.body,
-    fontWeight: tokens.typography.weights.bold,
-  },
-  meta: {
-    fontSize: tokens.typography.sizes.caption,
-    marginBottom: tokens.spacing.md,
-  },
-  suggestionText: {
-    fontSize: tokens.typography.sizes.caption,
-    fontWeight: tokens.typography.weights.semibold,
-    marginBottom: tokens.spacing.sm,
-  },
-  actionsRow: {
-    flexDirection: 'row',
-    flexWrap: 'wrap',
     gap: tokens.spacing.xs,
   },
-  actionBtn: {
-    flexGrow: 1,
-    paddingHorizontal: tokens.spacing.sm,
+  statusPillText: {
+    fontSize: tokens.typography.sizes.caption,
+    fontWeight: tokens.typography.weights.semibold,
+    flexShrink: 1,
+  },
+  heroCard: {
+    gap: tokens.spacing.md,
   },
   balanceRow: {
     flexDirection: 'row',
     justifyContent: 'space-between',
     alignItems: 'center',
+    gap: tokens.spacing.md,
   },
   balanceCopy: {
     flex: 1,
-    marginRight: tokens.spacing.md,
+    gap: tokens.spacing.xs,
   },
-  syncRow: {
-    marginTop: tokens.spacing.md,
+  heroStatusText: {
+    fontSize: tokens.typography.sizes.subtitle,
+    fontWeight: tokens.typography.weights.bold,
   },
-  themeRow: {
+  splitSummaryRow: {
     flexDirection: 'row',
     gap: tokens.spacing.sm,
+  },
+  splitSummaryBox: {
+    flex: 1,
+    borderRadius: tokens.radius.sm,
+    borderWidth: 1,
+    padding: tokens.spacing.sm,
+    gap: tokens.spacing.xs,
+    alignItems: 'flex-start',
+  },
+  caption: {
+    fontSize: tokens.typography.sizes.caption,
+  },
+  syncRow: {
+    marginTop: tokens.spacing.xs,
+  },
+  sectionHeader: {
+    marginTop: tokens.spacing.xs,
+    gap: tokens.spacing.xs,
+  },
+  sectionTitleRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    gap: tokens.spacing.sm,
+  },
+  sectionTitle: {
+    fontSize: tokens.typography.sizes.title,
+    fontWeight: tokens.typography.weights.bold,
+  },
+  countBadge: {
+    borderRadius: tokens.radius.pill,
+    borderWidth: 1,
+    paddingHorizontal: tokens.spacing.sm,
+    paddingVertical: tokens.spacing.xs,
+  },
+  countBadgeText: {
+    fontSize: tokens.typography.sizes.caption,
+    fontWeight: tokens.typography.weights.bold,
+  },
+  carousel: {
+    gap: tokens.spacing.sm,
+  },
+  captureCard: {
+    gap: tokens.spacing.sm,
+  },
+  cardTop: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: tokens.spacing.sm,
+  },
+  captureHeadCopy: {
+    flex: 1,
+    gap: tokens.spacing.xs,
+  },
+  merchant: {
+    fontSize: tokens.typography.sizes.body,
+    fontWeight: tokens.typography.weights.bold,
+  },
+  suggestionPill: {
+    borderRadius: tokens.radius.sm,
+    borderWidth: 1,
+    paddingHorizontal: tokens.spacing.sm,
+    paddingVertical: tokens.spacing.xs,
+    alignSelf: 'flex-start',
+  },
+  suggestionText: {
+    fontSize: tokens.typography.sizes.caption,
+    fontWeight: tokens.typography.weights.semibold,
+  },
+  actionsRow: {
+    flexDirection: 'row',
     flexWrap: 'wrap',
+    gap: tokens.spacing.xs,
+    alignItems: 'center',
+  },
+  actionBtn: {
+    flexGrow: 1,
+  },
+  ctaRow: {
+    flexDirection: 'row',
+    flexWrap: 'wrap',
+    gap: tokens.spacing.sm,
+    alignItems: 'center',
+  },
+  ctaPrimary: {
+    flex: 1,
+  },
+  debugCard: {
+    gap: tokens.spacing.sm,
+  },
+  debugHeaderBtn: {
+    minHeight: 40,
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+  },
+  debugBody: {
+    gap: tokens.spacing.sm,
   },
 });

@@ -7,8 +7,8 @@ tags:
     id: "juvaru-home-screen"
 - assertVisible:
     id: "notification-access-status"
-- tapOn:
-    id: "refresh-inbox-btn"
+- swipe:
+    direction: DOWN
 - assertVisible: "Sweetgreen"
 - tapOn:
     id: "action-personal-0"

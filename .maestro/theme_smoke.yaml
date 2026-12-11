@@ -5,23 +5,31 @@ tags:
 - launchApp
 - assertVisible:
     id: "juvaru-home-screen"
+- tapOn:
+    id: "nav-tab-settings"
+- assertVisible:
+    id: "settings-screen"
 - scrollUntilVisible:
     element:
-      id: "theme-mode-dark"
+      id: "settings-theme-dark"
     direction: DOWN
 - tapOn:
-    id: "theme-mode-dark"
+    id: "settings-theme-dark"
 - tapOn:
-    id: "theme-mode-light"
+    id: "settings-theme-light"
 - scrollUntilVisible:
     element:
-      id: "open-playground-btn"
-    direction: UP
+      id: "settings-playground-btn"
+    direction: DOWN
 - tapOn:
-    id: "open-playground-btn"
+    id: "settings-playground-btn"
 - assertVisible:
     id: "design-playground-screen"
 - tapOn:
     id: "playground-close-btn"
+- assertVisible:
+    id: "settings-screen"
+- tapOn:
+    id: "nav-tab-home"
 - assertVisible:
     id: "juvaru-home-screen"
